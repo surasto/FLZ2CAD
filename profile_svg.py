@@ -1,26 +1,27 @@
 #!/usr/bin/env python3
 """Schreibt jedes Profil einer .flz als maßstäbliche SVG-Datei (1:1 in mm) in den Projektordner.
 
+Tragflächen gelten als symmetrisch: Ausgegeben wird eine Hälfte, von der Wurzel (00) zur Spitze.
+Dazu kommt der Grundriss dieser Hälfte.
+
 Beispiel:  ./profile_svg.py ~/Flugzeuge/Stella.FLZ
-Ergebnis:  projekte/Stella/profile_svg/F0_R03_ht23_T108.0_X123.4_Y1050.0.svg
+Ergebnis:  projekte/Stella/profile_svg/F0_03_ht23_T108.0_X123.4_Y1050.0.svg
+           projekte/Stella/profile_svg/profile.csv
+           projekte/Stella/grundriss.svg
 """
 import argparse
 import csv
 import math
 import sys
 from pathlib import Path
-from xml.sax.saxutils import escape
 
 from flz2cad.flz import Profilstelle, lies_profilstellen
+from flz2cad.grundriss import grundriss_svg
 from flz2cad.projekt import ProjektFehler, dateiname, oeffne_projekt
+from flz2cad.svg import linienzug, mm, svg_dokument
 
 RAND = 5.0              # freier Rand um das Profil in mm
 LISTE = "profile.csv"   # Übersicht aller Profile; dient auch dazu, eigene alte Dateien wiederzuerkennen
-
-
-def mm(meter: float) -> str:
-    """Meter → mm mit einer Nachkommastelle, ohne „-0.0“."""
-    return f"{round(meter * 1000, 1) + 0.0:.1f}"
 
 
 def svg_name(st: Profilstelle) -> str:
@@ -45,23 +46,12 @@ def umriss_mm(st: Profilstelle, verwindung: bool) -> list[tuple[float, float]]:
 
 def svg_text(st: Profilstelle, verwindung: bool) -> str:
     punkte = umriss_mm(st, verwindung)
-    xs, ys = [p[0] for p in punkte], [p[1] for p in punkte]
-    links, oben = min(xs) - RAND, min(ys) - RAND
-    breite, hoehe = max(xs) + RAND - links, max(ys) + RAND - oben
-    pfad = "M " + " L ".join(f"{x:.4f},{y:.4f}" for x, y in punkte) + " Z"
     lage = "eingerechnet" if verwindung else "nicht eingerechnet, Profilsehne waagerecht"
     beschreibung = (f"Fläche {st.flaeche} ({st.flaeche_name}), Stelle {st.kennung}; Tiefe {mm(st.tiefe)} mm; "
                     f"Nase bei x {mm(st.x)}, y {mm(st.y)}, z {mm(st.z)} mm; "
                     f"Verwindung {st.verwindung:g}° ({lage}); V-Form {st.v_form:g}°")
-    # viewBox in mm und width/height in mm: Eine Einheit im Pfad ist genau ein Millimeter.
-    return f"""<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="{breite:.4f}mm" height="{hoehe:.4f}mm" \
-viewBox="{links:.4f} {oben:.4f} {breite:.4f} {hoehe:.4f}">
-  <title>{escape(st.profil)}</title>
-  <desc>{escape(beschreibung)}</desc>
-  <path id="{st.kennung}" d="{pfad}" fill="none" stroke="#000000" stroke-width="0.1"/>
-</svg>
-"""
+    pfad = f'  <path id="{st.kennung}" d="{linienzug(punkte, True)}" fill="none" stroke="#000000" stroke-width="0.1"/>'
+    return svg_dokument(punkte, RAND, st.profil, beschreibung, pfad)
 
 
 def alte_dateien_loeschen(ordner: Path) -> None:
@@ -76,13 +66,11 @@ def alte_dateien_loeschen(ordner: Path) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Schreibt alle Profile einer .flz als SVG (1:1 in mm).")
+    parser = argparse.ArgumentParser(description="Schreibt alle Profile und den Grundriss einer .flz als SVG (1:1 in mm).")
     parser.add_argument("flz", type=Path, help=".flz-Datei von FLZ_Vortex")
     parser.add_argument("--projekt", metavar="NAME", help="Name des Projektordners (Standard: Name der .flz)")
     parser.add_argument("--aktualisieren", action="store_true",
                         help="geänderte .flz ins vorhandene Projekt übernehmen")
-    parser.add_argument("--seite", choices=("alle", "links", "rechts"), default="alle",
-                        help="nur eine Flügelhälfte ausgeben, jeweils mit Wurzelprofil (Standard: alle)")
     parser.add_argument("--verwindung", action="store_true",
                         help="Profile um ihren Verwindungswinkel gedreht ausgeben (Drehpunkt Nase)")
     arg = parser.parse_args()
@@ -94,8 +82,6 @@ def main() -> int:
         return 1
 
     stellen = lies_profilstellen(flz)
-    if arg.seite != "alle":
-        stellen = [s for s in stellen if s.seite in ("M", arg.seite[0].upper())]
     if not stellen:
         print(f"Fehler: Keine Profile in {flz} gefunden.", file=sys.stderr)
         return 1
@@ -118,7 +104,11 @@ def main() -> int:
                             "verwindung_grad", "v_form_grad"])
         schreiber.writerows(zeilen)
 
+    grundriss = projekt / "grundriss.svg"
+    grundriss.write_text(grundriss_svg(stellen, projekt.name), encoding="utf-8")
+
     print(f"{len(zeilen)} Profile geschrieben nach {ordner}")
+    print(f"Grundriss geschrieben: {grundriss}")
     if ausgelassen:
         print("Warnung: ohne brauchbare Profildaten, ausgelassen: " + ", ".join(ausgelassen), file=sys.stderr)
         return 1

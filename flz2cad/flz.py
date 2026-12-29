@@ -4,6 +4,7 @@ Aufbau der Datei (Längen in Metern, Winkel in Grad):
 - Jede Fläche [FLAECHEn] hat ein Wurzelprofil in der Mitte und Segmente [SEGMENTn]. Die Werte eines Segments
   (Tiefe, Verwindung, Profil) gelten an seiner äußeren Kante.
 - Die Segmente stehen von der linken Spitze über die Mitte zur rechten Spitze. Negative SEGMENTBREITE = linke Hälfte.
+- Alle Tragflächen gelten als symmetrisch. Gelesen werden nur die Wurzel und die rechte Hälfte.
 - PFEILWINKEL ist der Winkel der Nasenleiste, gemessen entlang der Segmentbreite (nicht der projizierten Breite).
 - VERWINDUNGSWINKEL ist ein absoluter Winkel je Stelle, Drehpunkt ist die Nasenleiste.
 
@@ -20,8 +21,7 @@ from pathlib import Path
 class Profilstelle:
     flaeche: int            # Nummer der Fläche wie in der Datei
     flaeche_name: str
-    seite: str              # "M" = Mitte (Wurzel), "L" = links, "R" = rechts
-    k: int                  # Nummer der Stelle, von der Mitte nach außen gezählt (0 = Wurzel)
+    k: int                  # Nummer der Stelle, von der Wurzel (0) zur Spitze gezählt
     profil: str             # Name aus der Datei; "strak" = von FLZ_Vortex berechnetes Zwischenprofil
     punkte: list            # [(x, y), …] mit Tiefe 1: Hinterkante → Oberseite → Nase → Unterseite → Hinterkante
     x: float                # Lage der Nase in m
@@ -33,8 +33,8 @@ class Profilstelle:
 
     @property
     def kennung(self) -> str:
-        """Eindeutiger Kurzname, z. B. „F0_R03“ = Fläche 0, rechts, dritte Stelle von der Mitte aus."""
-        return f"F{self.flaeche}_{self.seite}{self.k:02d}"
+        """Eindeutiger Kurzname, z. B. „F0_03“ = Fläche 0, dritte Stelle nach der Wurzel."""
+        return f"F{self.flaeche}_{self.k:02d}"
 
 
 def lies_text(pfad: Path) -> str:
@@ -84,34 +84,28 @@ def _flaechen(text: str) -> list[dict]:
 
 
 def lies_profilstellen(pfad: Path) -> list[Profilstelle]:
-    """Alle Profilstellen aller Flächen; je Fläche von der linken zur rechten Spitze."""
+    """Alle Profilstellen aller Flächen; je Fläche von der Wurzel zur Spitze."""
     ergebnis = []
     for fl in _flaechen(lies_text(pfad)):
         werte = fl["werte"]
         name = werte.get("BEZEICHNUNG", "").strip()
         x0, y0, z0 = (float(v) for v in werte.get("POSITION X,Y,Z", "0 0 0").split())
 
-        def stelle(seite, k, block, x, y, z, v_form):
+        def stelle(k, block, x, y, z, v_form):
             profil = block["profil"] or {"name": "", "punkte": []}
-            return Profilstelle(fl["nr"], name, seite, k, profil["name"], profil["punkte"], x0 + x, y0 + y, z0 + z,
+            return Profilstelle(fl["nr"], name, k, profil["name"], profil["punkte"], x0 + x, y0 + y, z0 + z,
                                 _zahl(block["werte"]["PROFILTIEFE"]),
                                 _zahl(block["werte"].get("VERWINDUNGSWINKEL", "0")), v_form)
 
-        def haelfte(seite, segmente):
-            """Läuft von der Mitte nach außen und zählt die Lage der Nase Segment für Segment weiter."""
-            richtung = -1 if seite == "L" else 1
-            x = y = z = 0.0
-            stellen = []
-            for k, seg in enumerate(segmente, start=1):
-                breite = abs(_zahl(seg["werte"]["SEGMENTBREITE"]))
-                v_form = _zahl(seg["werte"].get("V-FORM_WINKEL", "0"))
-                x += breite * math.tan(math.radians(_zahl(seg["werte"].get("PFEILWINKEL", "0"))))
-                y += breite * math.cos(math.radians(v_form)) * richtung
-                z += breite * math.sin(math.radians(v_form))
-                stellen.append(stelle(seite, k, seg, x, y, z, v_form))
-            return stellen
-
-        links = [s for s in fl["segmente"] if _zahl(s["werte"]["SEGMENTBREITE"]) < 0][::-1]
+        # Von der Mitte nach außen: die Lage der Nase Segment für Segment weiterzählen.
+        x = y = z = 0.0
+        ergebnis.append(stelle(0, fl, x, y, z, 0.0))
         rechts = [s for s in fl["segmente"] if _zahl(s["werte"]["SEGMENTBREITE"]) >= 0]
-        ergebnis += haelfte("L", links)[::-1] + [stelle("M", 0, fl, 0.0, 0.0, 0.0, 0.0)] + haelfte("R", rechts)
+        for k, seg in enumerate(rechts, start=1):
+            breite = _zahl(seg["werte"]["SEGMENTBREITE"])
+            v_form = _zahl(seg["werte"].get("V-FORM_WINKEL", "0"))
+            x += breite * math.tan(math.radians(_zahl(seg["werte"].get("PFEILWINKEL", "0"))))
+            y += breite * math.cos(math.radians(v_form))
+            z += breite * math.sin(math.radians(v_form))
+            ergebnis.append(stelle(k, seg, x, y, z, v_form))
     return ergebnis
