@@ -2,12 +2,15 @@
 """Schreibt jedes Profil einer .flz als maßstäbliche SVG-Datei (1:1 in mm) in den Projektordner.
 
 Tragflächen gelten als symmetrisch: Ausgegeben wird eine Hälfte, von der Wurzel (00) zur Spitze.
-Dazu kommt der Grundriss dieser Hälfte.
+Dazu kommen der Grundriss dieser Hälfte und, falls vorhanden, die Seitenansicht des
+Winglets; für schräge Winglets auch die Abwicklung in wahrer Länge.
 
 Beispiel:  ./profile_svg.py ~/Flugzeuge/Stella.FLZ
 Ergebnis:  projekte/Stella/profile_svg/F0_03_ht23_T108.0_X123.4_Y1050.0.svg
            projekte/Stella/profile_svg/profile.csv
            projekte/Stella/grundriss.svg
+           projekte/Stella/winglet.svg
+           projekte/Stella/winglet_abwicklung.svg
 """
 import argparse
 import csv
@@ -16,7 +19,7 @@ import sys
 from pathlib import Path
 
 from flz2cad.flz import Profilstelle, lies_profilstellen
-from flz2cad.grundriss import grundriss_svg
+from flz2cad.grundriss import abwicklung_svg, grundriss_svg, winglet_svg
 from flz2cad.projekt import ProjektFehler, dateiname, oeffne_projekt
 from flz2cad.svg import linienzug, mm, svg_dokument
 
@@ -65,8 +68,17 @@ def alte_dateien_loeschen(ordner: Path) -> None:
                     (ordner / name).unlink(missing_ok=True)
 
 
+def schreibe_oder_entferne(pfad: Path, text: str | None) -> Path | None:
+    """Schreibt die Datei; ohne Inhalt entfernt es die eines früheren Laufs und liefert None."""
+    if text is None:
+        pfad.unlink(missing_ok=True)
+        return None
+    pfad.write_text(text, encoding="utf-8")
+    return pfad
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Schreibt alle Profile und den Grundriss einer .flz als SVG (1:1 in mm).")
+    parser = argparse.ArgumentParser(description="Schreibt Profile, Grundriss und Winglet-Ansicht einer .flz als SVG (1:1 in mm).")
     parser.add_argument("flz", type=Path, help=".flz-Datei von FLZ_Vortex")
     parser.add_argument("--projekt", metavar="NAME", help="Name des Projektordners (Standard: Name der .flz)")
     parser.add_argument("--aktualisieren", action="store_true",
@@ -107,8 +119,16 @@ def main() -> int:
     grundriss = projekt / "grundriss.svg"
     grundriss.write_text(grundriss_svg(stellen, projekt.name), encoding="utf-8")
 
+    winglet = schreibe_oder_entferne(projekt / "winglet.svg", winglet_svg(stellen, projekt.name))
+    abwicklung = schreibe_oder_entferne(projekt / "winglet_abwicklung.svg", abwicklung_svg(stellen, projekt.name))
+
     print(f"{len(zeilen)} Profile geschrieben nach {ordner}")
     print(f"Grundriss geschrieben: {grundriss}")
+    print(f"Winglet geschrieben: {winglet}" if winglet else "Kein Winglet (keine V-Form über 45°)")
+    if abwicklung:
+        print(f"Abwicklung geschrieben: {abwicklung}")
+    elif winglet:
+        print("Keine Abwicklung nötig: Das Winglet steht senkrecht, winglet.svg zeigt die wahre Länge.")
     if ausgelassen:
         print("Warnung: ohne brauchbare Profildaten, ausgelassen: " + ", ".join(ausgelassen), file=sys.stderr)
         return 1

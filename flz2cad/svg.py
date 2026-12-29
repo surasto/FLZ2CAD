@@ -8,8 +8,8 @@ def mm(meter: float) -> str:
 
 
 def linienzug(punkte: list[tuple[float, float]], geschlossen: bool) -> str:
-    """Pfadangabe (Attribut d) durch die Punkte."""
-    return "M " + " L ".join(f"{x:.4f},{y:.4f}" for x, y in punkte) + (" Z" if geschlossen else "")
+    """Pfadangabe (Attribut d) durch die Punkte; „+ 0.0“ macht aus -0.0 eine 0.0."""
+    return "M " + " L ".join(f"{round(x, 4) + 0.0:.4f},{round(y, 4) + 0.0:.4f}" for x, y in punkte) + (" Z" if geschlossen else "")
 
 
 def svg_dokument(punkte: list[tuple[float, float]], rand: float, titel: str, beschreibung: str, inhalt: str) -> str:

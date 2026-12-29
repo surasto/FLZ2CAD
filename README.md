@@ -10,12 +10,14 @@ Zu jeder `.flz` entsteht ein Unterordner mit einer Kopie der Datei und allem, wa
 ```
 projekte/Stella1/Stella1.flz
 projekte/Stella1/grundriss.svg
+projekte/Stella1/winglet.svg
+projekte/Stella1/winglet_abwicklung.svg    (nur bei schrägem Winglet)
 projekte/Stella1/profile_svg/…
 ```
 
 `projekte/` ist nicht im Git (`.gitignore`), weil sich alles aus der `.flz` neu erzeugen lässt.
 
-## profile_svg.py – alle Profile und der Grundriss als SVG
+## profile_svg.py – Profile, Grundriss und Winglet als SVG
 
 ```bash
 ./profile_svg.py /pfad/zu/Stella1.FLZ
@@ -40,8 +42,16 @@ die Punkte aus der `.flz`. Dazu entsteht `profile.csv` mit allen Stellen samt z-
 Ein neuer Lauf ersetzt die SVGs des vorigen.
 
 `grundriss.svg` zeigt die Draufsicht derselben Flügelhälfte, ebenfalls 1:1 in mm: Nasenleiste oben, Wurzel links,
-Umriss, eine Linie je Profilstelle und die Kennungen aus `profile.csv`. Umriss, Profilstellen und Beschriftung sind
-eigene Gruppen. Senkrechte Segmente (Winglets mit 90° V-Form) erscheinen von oben nur als gestrichelte Linie.
+Umriss, eine Linie je Profilstelle und die Kennungen aus `profile.csv`. Ruder sind grau hinterlegt, mit
+strichpunktierter Drehachse und der Klappengruppe aus FLZ_Vortex (z. B. `K12`); benachbarte Segmente derselben Gruppe
+sind ein Ruder. Umriss, Profilstellen, Ruder und Beschriftung sind eigene Gruppen. Senkrechte Segmente (Winglets mit 90° V-Form) erscheinen von oben nur als gestrichelte Linie.
+
+`winglet.svg` zeigt alle Segmente mit mehr als 45° V-Form von der Seite, mit denselben Elementen: von innen gesehen,
+Nase links, waagerecht x, senkrecht z. Es ist eine Projektion; schräg stehende Winglets erscheinen also etwas verkürzt.
+Ohne solche Segmente entsteht die Datei nicht.
+
+`winglet_abwicklung.svg` zeigt dasselbe in wahrer Länge: Jedes Segment ist in die Bildebene geklappt, die Höhe zählt
+entlang der Fläche ab dem Wingletfuß. Die Datei entsteht nur, wenn ein Segment des Winglets schräg steht.
 
 Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 
@@ -50,5 +60,5 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 - `flz2cad/flz.py`: liest die `.flz`, liefert alle Profilstellen mit Lage (Formatbeschreibung im Kopf der Datei)
 - `flz2cad/projekt.py`: Projektordner und Dateinamen
 - `flz2cad/svg.py`: gemeinsames Gerüst der SVG-Dateien
-- `flz2cad/grundriss.py`: zeichnet den Grundriss
-- `profile_svg.py`: Skript für Profile und Grundriss
+- `flz2cad/grundriss.py`: zeichnet Grundriss und Winglet-Ansicht
+- `profile_svg.py`: Skript für Profile, Grundriss und Winglet
