@@ -1,7 +1,8 @@
 # FLZ2CAD
 
 Kommandozeilen-Skripte, die aus einer `.flz` von FLZ_Vortex CAD-Dateien erzeugen.
-Benötigt nur Python 3 (ab 3.10), keine weiteren Pakete.
+Benötigt nur Python 3 (ab 3.10), keine weiteren Pakete. `rippen_freecad.py` braucht zusätzlich FreeCAD (getestet mit
+1.1.1): gesucht wird in der Umgebungsvariable `FREECAD`, im `PATH` und als AppImage in `~/Applications`.
 
 ## Projektordner
 
@@ -13,6 +14,7 @@ projekte/Stella1/grundriss.svg
 projekte/Stella1/winglet.svg
 projekte/Stella1/winglet_abwicklung.svg    (nur bei schrägem Winglet)
 projekte/Stella1/profile_svg/…
+projekte/Stella1/rippen.FCStd
 ```
 
 `projekte/` ist nicht im Git (`.gitignore`), weil sich alles aus der `.flz` neu erzeugen lässt.
@@ -55,6 +57,27 @@ entlang der Fläche ab dem Wingletfuß. Die Datei entsteht nur, wenn ein Segment
 
 Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 
+## rippen_freecad.py – Rippen als FreeCAD-Modell
+
+```bash
+./rippen_freecad.py /pfad/zu/Stella1.FLZ --dicke 3
+```
+
+| Option | Wirkung |
+|---|---|
+| `--dicke MM` | Rippendicke (Standard: 2) |
+| `--hinterkante MM` | Mindestdicke der Hinterkante, keilförmig ab der Nase aufgedickt (Standard: unverändert) |
+| `--ueberschreiben` | vorhandene `rippen.FCStd` ersetzen; FreeCAD hebt die alte Fassung als `.FCBak` auf |
+| `--projekt NAME`, `--aktualisieren` | wie bei `profile_svg.py` |
+
+- Je Profilstelle entsteht eine Rippe in ihrer Lage im Flügel (rechte Hälfte). Mehr Rippen legt man in FLZ_Vortex über
+  zusätzliche Segmente an.
+- Verwindung (Drehpunkt Nase), V-Form und Einstellwinkel sind eingerechnet. Rippen stehen quer zu dem Segment, das von
+  innen ankommt; am senkrechten Winglet liegen sie waagerecht.
+- Die Rippe liegt mittig auf ihrer Profilstelle, an Wurzel und Spitze ganz innerhalb des Flügels.
+- Der Umriss ist ein Spline durch die Punkte aus der `.flz`. Bei wenigen Punkten rundet er Ecken im Profil etwas ab.
+- Die Dicke lässt sich in FreeCAD in der Tabelle „Parameter“ für alle Rippen nachträglich ändern.
+
 ## Aufbau
 
 - `flz2cad/flz.py`: liest die `.flz`, liefert alle Profilstellen mit Lage (Formatbeschreibung im Kopf der Datei)
@@ -62,3 +85,7 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 - `flz2cad/svg.py`: gemeinsames Gerüst der SVG-Dateien
 - `flz2cad/grundriss.py`: zeichnet Grundriss und Winglet-Ansicht
 - `profile_svg.py`: Skript für Profile, Grundriss und Winglet
+- `flz2cad/raum.py`: rechnet Profile in ihre Lage im Raum um (Verwindung, V-Form, Einstellwinkel)
+- `flz2cad/freecad.py`: findet und startet FreeCAD ohne Oberfläche
+- `flz2cad/fc_rippen.py`: Arbeitsskript, das in FreeCAD läuft
+- `rippen_freecad.py`: Skript für das Rippenmodell

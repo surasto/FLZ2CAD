@@ -11,7 +11,8 @@ Aufbau der Datei (Längen in Metern, Winkel in Grad):
 - VERWINDUNGSWINKEL ist ein absoluter Winkel je Stelle, Drehpunkt ist die Nasenleiste.
 
 Koordinaten: x nach hinten, y nach rechts, z nach oben; Nullpunkt wie in FLZ_Vortex (Nasenleiste der
-Flügelmitte plus POSITION X,Y,Z der Fläche). Der EINSTELLWINKEL der ganzen Fläche ist nicht eingerechnet.
+Flügelmitte plus POSITION X,Y,Z der Fläche). Der EINSTELLWINKEL der ganzen Fläche ist in x, y, z nicht
+eingerechnet; er dreht die Fläche um die Nasenleiste der Flügelmitte.
 """
 import math
 import re
@@ -32,6 +33,7 @@ class Profilstelle:
     s: float                # Weg von der Wurzel entlang der Fläche in m (wahre Länge, ohne Projektion)
     tiefe: float            # Profiltiefe in m
     verwindung: float       # Grad, positiv = Nase hoch
+    einstellwinkel: float   # Grad, gilt für die ganze Fläche; positiv = Nase hoch
     v_form: float           # V-Form-Winkel des Segments innerhalb dieser Stelle in Grad (Wurzel: 0)
     ruder: tuple | None     # Ruder im Segment innerhalb dieser Stelle: (Klappengruppe, Tiefe innen, Tiefe außen),
                             # Tiefen als Anteil der Profiltiefe; None = kein Ruder
@@ -107,7 +109,8 @@ def lies_profilstellen(pfad: Path) -> list[Profilstelle]:
             profil = block["profil"] or {"name": "", "punkte": []}
             return Profilstelle(fl["nr"], name, k, profil["name"], profil["punkte"], x0 + x, y0 + y, z0 + z, s,
                                 _zahl(block["werte"]["PROFILTIEFE"]),
-                                _zahl(block["werte"].get("VERWINDUNGSWINKEL", "0")), v_form,
+                                _zahl(block["werte"].get("VERWINDUNGSWINKEL", "0")),
+                                _zahl(werte.get("EINSTELLWINKEL", "0")), v_form,
                                 _ruder(block["werte"]) if k else None)
 
         # Von der Mitte nach außen: die Lage der Nase Segment für Segment weiterzählen.
