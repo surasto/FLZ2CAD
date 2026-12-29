@@ -48,7 +48,12 @@ def profil_im_raum(st: Profilstelle, wurzel: Profilstelle, punkte: list[tuple[fl
     return ergebnis
 
 
-def nach_aussen(st: Profilstelle) -> Punkt:
-    """Einheitsvektor senkrecht zum Profil, von der Wurzel zur Spitze."""
-    cv, sv = math.cos(math.radians(st.v_form)), math.sin(math.radians(st.v_form))
-    return _drehe_um_y((0.0, cv, sv), st.einstellwinkel, (0.0, 0.0, 0.0))
+def rippenebene(st: Profilstelle, wurzel: Profilstelle) -> dict:
+    """Koordinatensystem der Stelle: Ursprung an der Nase, x auf der Sehne nach hinten, y zur Oberseite.
+
+    Die dritte Achse (x × y) steht senkrecht auf dem Profil und zeigt nach innen, zur Wurzel hin.
+    """
+    nase, hinten, oben = profil_im_raum(st, wurzel, [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)])
+    t = st.tiefe * 1000
+    return {"ursprung": nase, "x": [(a - b) / t for a, b in zip(hinten, nase)],
+            "y": [(a - b) / t for a, b in zip(oben, nase)]}

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Baut aus einer .flz ein FreeCAD-Modell mit einer Rippe je Profilstelle, in ihrer Lage im Flügel.
 
+Jede Rippe ist ein eigener Part-Design-Körper und lässt sich in FreeCAD weiterbearbeiten.
+
 Verwindung, V-Form und Einstellwinkel sind eingerechnet. Zwischenrippen entstehen hier nicht: Wer mehr Rippen will,
 legt in FLZ_Vortex weitere Segmente an.
 
@@ -15,7 +17,7 @@ from pathlib import Path
 from flz2cad.flz import lies_profilstellen
 from flz2cad.freecad import fuehre_aus
 from flz2cad.projekt import ProjektFehler, oeffne_projekt
-from flz2cad.raum import mit_hinterkante, nach_aussen, profil_im_raum
+from flz2cad.raum import mit_hinterkante, rippenebene
 
 
 def positive_zahl(text: str) -> float:
@@ -30,13 +32,13 @@ def rippen_einer_flaeche(stellen: list, hinterkante: float) -> list[dict]:
     Flügels („aussen“ = von der Stelle aus nach außen), damit die Spannweite stimmt."""
     rippen = []
     for st in stellen:
-        punkte = []
-        for p in profil_im_raum(st, stellen[0], mit_hinterkante(st, hinterkante)):
+        punkte = []                                     # in der Rippenebene: x auf der Sehne, y nach oben
+        for p in ((x * st.tiefe * 1000, y * st.tiefe * 1000) for x, y in mit_hinterkante(st, hinterkante)):
             if not punkte or max(abs(a - b) for a, b in zip(p, punkte[-1])) > 1e-6:     # keine Doppelpunkte
                 punkte.append(p)
         profil = st.profil[:-4] if st.profil.lower().endswith(".dat") else st.profil
         rippen.append({"kennung": st.kennung, "name": f"{st.kennung} {profil}", "flaeche": f"F{st.flaeche}",
-                       "punkte": punkte, "richtung": nach_aussen(st),
+                       "punkte": punkte, "ebene": rippenebene(st, stellen[0]),
                        "lage": "aussen" if st is stellen[0] else "innen" if st is stellen[-1] else "mitte"})
     return rippen
 

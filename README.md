@@ -70,6 +70,9 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 | `--ueberschreiben` | vorhandene `rippen.FCStd` ersetzen; FreeCAD hebt die alte Fassung als `.FCBak` auf |
 | `--projekt NAME`, `--aktualisieren` | wie bei `profile_svg.py` |
 
+- Jede Rippe ist ein eigener Part-Design-Körper aus Skizze (Profil) und Aufpolsterung (Dicke). Zum Weiterbearbeiten den
+  Körper mit Doppelklick aktivieren und neue Skizzen auf seine XY-Ebene legen: Der Ursprung ist die Profilnase, x läuft auf
+  der Sehne nach hinten, y zur Oberseite. Durchbrüche mit „Tasche“, Typ „Durch alles“, symmetrisch.
 - Je Profilstelle entsteht eine Rippe in ihrer Lage im Flügel (rechte Hälfte). Mehr Rippen legt man in FLZ_Vortex über
   zusätzliche Segmente an.
 - Verwindung (Drehpunkt Nase), V-Form und Einstellwinkel sind eingerechnet. Rippen stehen quer zu dem Segment, das von
