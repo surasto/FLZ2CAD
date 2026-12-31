@@ -163,11 +163,12 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 
 - Je Flügel und Winglet entstehen eine Unter- und eine Oberschale als getrennte Körper, in geschlossener Lage.
 - Getrennt wird an der Nasenkante und an der unteren Ecke der Hinterkante. Von dort läuft die Trennfläche waagerecht zum
-  Rand; bei Verwindung oder V-Form ist sie deshalb nicht eben.
+  Rand; bei Verwindung ist sie deshalb nicht eben.
 - Vorder- und Hinterkante des Blocks folgen Nasen- und Endleiste etwa im Abstand `--rand`, auch bei Pfeilung und
   Knicken. Das Skript nennt die kleinste rechteckige Platte je Hälfte und um wie viel Grad die Form darin gedreht liegt.
   In FreeCAD bleibt die Form in der Lage des Flügels; gedreht wird sie erst beim Aufspannen.
 - Entformt wird senkrecht. Winglets sind dafür flach gelegt, ihre Form liegt 50 mm neben der des Flügels.
+- Knickt der Flügel in der V-Form, entsteht je ebenem Feld eine eigene Form, siehe unten.
 - Unmittelbar am Übergang zum Winglet kann die Form auf wenigen Millimetern einen Hinterschnitt haben (bei AresNEO und
   Stella1 um 1 mm). Das Skript warnt und nennt die Stelle, bei Winglets gemessen ab dem Wingletfuß.
 - Die Spitze ist geschlossen. An der Wurzel und am Übergang Flügel/Winglet ist die Form offen und endet genau am Schnitt.
@@ -177,6 +178,20 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 - Die Harzrinne läuft nur in der Unterschale, zwischen Abdruck und Passbohrungen und um die Spitze herum. An der Wurzel (auch
   durch den Überstand) und am Übergang Flügel/Winglet ist sie bis zum Blockende offen. Der Abstand ist waagerecht gemessen;
   die Tiefe zählt senkrecht ab der Trennfläche.
+
+### V-Form
+
+Die V-Form steht in der `.flz` je Segment und zählt absolut zur Waagerechten. Wo sie sich ändert, knickt der Flügel, und
+dort wird die Form getrennt:
+
+- Jedes Feld zwischen zwei Knicken liegt flach in seiner eigenen Form. Abdruck und Block bleiben eben, die V-Form steckt nur
+  als Schräge in den Stirnflächen. Die Felder heißen „Feld 1“, „Feld 2“ … von der Wurzel an und liegen 50 mm auseinander.
+- An der Wurzel ist die Stirnfläche um die volle V-Form geschrägt (die andere Flügelhälfte ist ja gespiegelt), an einem Knick
+  auf beiden Seiten um die halbe Änderung, wie bei einer Gehrung. Beispiel: 2° an der Wurzel, danach 5° ergibt 2° an der
+  Wurzel und 1,5° + 1,5° = 3° am Knick. So sind beide Profilschnitte gleich groß.
+- `--wurzelueberstand` geht nur ohne V-Form an der Wurzel, sonst entstünde ein Hinterschnitt.
+- Stücke unter 40 mm Länge bekommen kein eigenes Feld (Übergang zum Winglet), sondern bleiben beim Nachbarn.
+- Urmodell und Kern bleiben ein Körper in Fluglage, mit Knick an denselben Stellen, auch bei `--verlauf spline`.
 
 ### Wurzelüberstand und Einsatz
 
@@ -188,7 +203,7 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 - Der Einsatz füllt den Überstand genau aus, ohne Untermaß und ohne Spiel: Dort liegt kein Laminat, es stößt bei y = 0 an
   den Einsatz.
   In ihn kommen die Löcher für Steckungsrohr, Stifte und Kabel: Skizze auf eine ebene Stirnfläche, dann „Tasche“.
-- Einsatz, Kern und Urmodell haben dasselbe Koordinatensystem. Ein Loch an gleicher Stelle x/z fluchtet also.
+- Einsatz, Kern und Urmodell haben dasselbe Koordinatensystem (der Überstand setzt ja 0° V-Form an der Wurzel voraus). Ein Loch an gleicher Stelle x/z fluchtet also.
 - Bei erneutem Erzeugen mit `--ueberschreiben` gehen eigene Bearbeitungen verloren (die alte Datei bleibt als `.FCBak`).
 
 ### Formteilung für den 3D-Druck

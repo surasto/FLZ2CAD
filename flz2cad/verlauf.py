@@ -8,6 +8,10 @@ Zwei Arten:
 
 Geglättet werden Lage der Nase, Tiefe, Verwindung und Profilform, jeweils über dem Weg s entlang der Fläche.
 
+Felder: Ändert sich im Flügel die V-Form, beginnt dort ein neues Feld. Jedes Feld ist für sich eben, der Knick bleibt auch
+beim Spline ein Knick; Nasenlinie, Tiefe, Verwindung und Profilform laufen glatt darüber hinweg. Kurze Stücke mit anderer
+V-Form (Übergang zum Winglet) sind kein eigenes Feld, sie gehören zum Nachbarn.
+
 Schnitte an den Stellen: Knickt die V-Form, liegt der Schnitt auf der Winkelhalbierenden, wie bei einer Gehrung, und
 ist um 1/cos(halber Knick) höher. So behalten beide Nachbarsegmente ihre richtige Profildicke. Die Wurzel liegt immer
 in der Symmetrieebene.
@@ -24,6 +28,9 @@ KNICK = 45.0            # Ändert sich die V-Form an einer Stelle stärker (Grad
 MINDESTFORTSCHRITT = 0.05   # so weit (mm je mm Weg) muss jeder Flächenpunkt nach außen wandern, sonst droht eine Falte
 WINGLET_V_FORM = 45.0   # steilere Segmente gehören zum Körper „Winglet“, wie in winglet.svg
 
+MINDESTFELD = 40.0      # mm; kürzere Stücke mit eigener V-Form bleiben Teil des Nachbarfelds
+GLEICHE_V_FORM = 0.05   # Grad; kleinere Änderungen gelten nicht als Knick
+
 
 @dataclass
 class Abschnitt:
@@ -33,7 +40,33 @@ class Abschnitt:
     s: list             # Weg je Schnitt in mm
     punkte: list        # je Schnitt die Profilpunkte im Raum in mm
     richtungen: list | None     # je Schnitt die Ableitung der Punkte nach s; None = gerade Verbindung
+    feld: int = 0       # Nummer des ebenen Felds im Flügel, ab 0 von der Wurzel gezählt
+    v_form: float = 0.0 # V-Form dieses Felds in Grad
     eng: bool = False   # Spline, aber wegen zu enger Biegung gerade gelassen
+
+
+def felder(stellen: list[Profilstelle]) -> list[tuple[int, float]]:
+    """Je Segment (zwischen Stelle i und i + 1) Nummer und V-Form des Felds, zu dem es gehört."""
+    gruppen = []        # [Winglet?, V-Form, Länge, Zahl der Segmente]
+    for a, b in zip(stellen, stellen[1:]):
+        winglet, laenge = abs(b.v_form) > WINGLET_V_FORM, (b.s - a.s) * 1000
+        if gruppen and gruppen[-1][0] == winglet and (winglet or abs(gruppen[-1][1] - b.v_form) < GLEICHE_V_FORM):
+            gruppen[-1][2] += laenge
+            gruppen[-1][3] += 1
+        else:
+            gruppen.append([winglet, b.v_form, laenge, 1])
+    # Kurze Stücke dem inneren Nachbarn zuschlagen, an der Wurzel dem äußeren; die V-Form des längeren gilt
+    i = 0
+    while i < len(gruppen):
+        nachbar = i - 1 if i else i + 1
+        if gruppen[i][2] < MINDESTFELD and nachbar < len(gruppen) and not gruppen[i][0] and not gruppen[nachbar][0]:
+            a, b = gruppen[min(i, nachbar)], gruppen[max(i, nachbar)]
+            zusammen = [False, (a if a[2] >= b[2] else b)[1], a[2] + b[2], a[3] + b[3]]
+            gruppen[min(i, nachbar):max(i, nachbar) + 1] = [zusammen]
+            i = 0
+        else:
+            i += 1
+    return [(nr, g[1]) for nr, g in enumerate(gruppen) for _ in range(g[3])]
 
 
 def pchip(s: list[float], werte: list[float]) -> list[float]:
@@ -126,6 +159,10 @@ def _abschnitte(stellen: list[Profilstelle], profile: list[list[tuple[float, flo
     for i in eng:
         knick[i], knick[i + 1] = i > 0, i + 1 < n - 1
 
+    feld = felder(stellen)
+    feldgrenze = [False] + [feld[i][0] != feld[i - 1][0] and max(abs(v[i]), abs(v[i - 1])) <= WINGLET_V_FORM
+                            for i in range(1, n - 1)] + [False]
+
     # Schnittwinkel und Höhenfaktor (Gehrung) je Stelle
     winkel, faktor = [0.0], [1 / math.cos(math.radians(v[0]))]
     for i in range(1, n - 1):
@@ -146,33 +183,45 @@ def _abschnitte(stellen: list[Profilstelle], profile: list[list[tuple[float, flo
         s = [weg[i] for i in nr]
         steigung = None
         if art == "spline":
-            lage = [pchip(s, [grund[i][k] for i in nr]) for k in range(5)]
-            # Im glatten Verlauf steht der Schnitt senkrecht auf der gekrümmten Nasenlinie, eine Gehrung entfällt
-            for j, i in enumerate(nr):
-                if i not in (a, b) or (i == n - 1):
-                    winkel[i], faktor[i] = math.degrees(math.atan2(lage[2][j], lage[1][j])), 1.0
+            # y und z bekommen an Feldgrenzen einen Knick, alles andere läuft glatt darüber hinweg
+            ecken = [j for j, i in enumerate(nr) if feldgrenze[i] or j in (0, len(s) - 1)]
+            stuecke = [slice(p, q + 1) for p, q in zip(ecken, ecken[1:])]
+            for t in stuecke:
+                dy, dz = (pchip(s[t], [grund[i][k] for i in nr][t]) for k in (1, 2))
+                # Im glatten Verlauf steht der Schnitt senkrecht auf der gekrümmten Nasenlinie, eine Gehrung entfällt
+                for j, i in enumerate(nr[t]):
+                    if i not in (nr[t.start], nr[t.stop - 1]) or i == n - 1:
+                        winkel[i], faktor[i] = math.degrees(math.atan2(dz[j], dy[j])), 1.0
         werte = [grund[i] + [winkel[i], faktor[i]] + [w for p in profile[i] for w in p] for i in nr]
         schnitte = [_schnitt(w, einstellwinkel, drehpunkt) for w in werte]
         if art == "spline":
             steigung = [pchip(s, [w[k] for w in werte]) for k in range(len(werte[0]))]
-        richtungen = None
-        if steigung:
-            # Ableitung der Raumpunkte nach s: Alle Werte ein kleines Stück entlang ihrer Steigung verschieben
-            richtungen, eps = [], 1e-3
-            for j, w in enumerate(werte):
-                vor, zurueck = (_schnitt([x + r * eps * m[j] for x, m in zip(w, steigung)], einstellwinkel,
-                                         drehpunkt) for r in (1, -1))
-                richtungen.append([tuple((p - q) / (2 * eps) for p, q in zip(p1, p2)) for p1, p2 in zip(vor, zurueck)])
-            falten |= {a + j for j in range(b - a) if _faltet(schnitte[j], schnitte[j + 1], richtungen[j],
-                                                              richtungen[j + 1], s[j + 1] - s[j])}
+        else:
+            stuecke = [slice(0, len(s))]
+        for t in stuecke:
+            if steigung:
+                m = [pchip(s[t], [w[k] for w in werte[t]]) if k in (1, 2, 5, 6) else steigung[k][t]
+                     for k in range(len(steigung))]
+            richtungen = None
+            if steigung:
+                # Ableitung der Raumpunkte nach s: Alle Werte ein kleines Stück entlang ihrer Steigung verschieben
+                richtungen, eps = [], 1e-3
+                for j, w in enumerate(werte[t]):
+                    vor, zurueck = (_schnitt([x + r * eps * q[j] for x, q in zip(w, m)], einstellwinkel, drehpunkt)
+                                    for r in (1, -1))
+                    richtungen.append([tuple((p - q) / (2 * eps) for p, q in zip(p1, p2)) for p1, p2 in zip(vor, zurueck)])
+                falten |= {a + t.start + j for j in range(len(richtungen) - 1)
+                           if _faltet(schnitte[t][j], schnitte[t][j + 1], richtungen[j], richtungen[j + 1],
+                                      s[t][j + 1] - s[t][j])}
 
-        # An der Grenze Flügel/Winglet teilen; die Richtungen bleiben, der Übergang bleibt also glatt
-        art_winglet = [abs(v[i]) > WINGLET_V_FORM for i in range(a, b)]
-        start = 0
-        for j in range(1, len(art_winglet) + 1):
-            if j == len(art_winglet) or art_winglet[j] != art_winglet[start]:
-                teil = slice(start, j + 1)
-                ergebnis.append(Abschnitt(art_winglet[start], [stellen[i].kennung for i in nr][teil], s[teil],
-                                          schnitte[teil], richtungen[teil] if richtungen else None, a in eng))
-                start = j
+            # An der Grenze Flügel/Winglet teilen; die Richtungen bleiben, der Übergang bleibt also glatt
+            segmente = [feld[i] for i in nr[t][:-1]]
+            start = 0
+            for j in range(1, len(segmente) + 1):
+                if j == len(segmente) or segmente[j] != segmente[start]:
+                    teil, (feldnr, v_form) = slice(start, j + 1), segmente[start]
+                    ergebnis.append(Abschnitt(abs(v_form) > WINGLET_V_FORM, [stellen[i].kennung for i in nr[t]][teil],
+                                              s[t][teil], schnitte[t][teil], richtungen[teil] if richtungen else None,
+                                              feldnr, v_form, a in eng))
+                    start = j
     return ergebnis, falten

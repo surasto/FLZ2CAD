@@ -18,6 +18,7 @@ from pathlib import Path
 from flz2cad.flz import lies_profilstellen
 from flz2cad.freecad import fuehre_aus
 from flz2cad.projekt import ProjektFehler, oeffne_projekt
+from flz2cad.verlauf import GLEICHE_V_FORM
 
 HINTERSCHNITT = 0.05    # mm, darüber wird gewarnt
 MINDESTTEILUNG = 100.0  # mm
@@ -98,6 +99,9 @@ def main() -> int:
         unbrauchbar = [st.kennung for st in stellen if len(st.punkte) < 5 or st.tiefe <= 0]
         if unbrauchbar or len(stellen) < 2:
             raise ProjektFehler("Keine brauchbaren Profildaten: " + (", ".join(unbrauchbar) or str(flz)))
+        if arg.wurzelueberstand and any(st.k == 1 and abs(st.v_form) >= GLEICHE_V_FORM for st in stellen):
+            raise ProjektFehler("--wurzelueberstand geht nicht zusammen mit einer V-Form an der Wurzel: Die Stirnfläche ist "
+                                "dort abgeschrägt, der gerade Überstand ergäbe einen Hinterschnitt.")
         ergebnis = fuehre_aus(Path(__file__).resolve().parent / "flz2cad" / "fc_formhaelften.py",
                               {"flz": str(flz), "ziel": str(ziel), "verlauf": arg.verlauf, "rand": arg.rand,
                                "blockdicke": arg.blockdicke, "hinterkante": arg.hinterkante,
@@ -120,6 +124,9 @@ def main() -> int:
         print(f"  {f['name']}: kleinste Platte je Hälfte {f['masse'][0]:.0f} × {f['masse'][1]:.0f} × {f['dicke']:g} mm"
               + (f", Form darin um {abs(f['masse'][2]):.0f}° gedreht" if abs(f["masse"][2]) >= 0.5 else "")
               + f", dünnster Boden {f['boden']:.1f} mm")
+        if not f["winglet"] and ("Feld" in f["name"] or abs(f["v_form"]) >= GLEICHE_V_FORM):
+            print(f"    V-Form {f['v_form']:g}°, Schräge der Stirnfläche innen {abs(f['schraegen'][0]):.2f}°, "
+                  f"außen {abs(f['schraegen'][1]):.2f}°")
         if f["bohrungen"]:
             abstaende = [max(map(math.dist, reihe, reihe[1:])) for reihe in f["bohrungen"]]
             print(f"    {sum(map(len, f['bohrungen']))} Passbohrungen, Durchmesser {arg.passbohrung:g} mm, Abstand höchstens "

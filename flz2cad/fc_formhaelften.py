@@ -3,8 +3,11 @@
 Baut je Flügel und Winglet zwei Negativ-Formhälften. Sie entstehen nicht durch Abziehen des Urmodells aus einem Block,
 sondern werden aus den Flächen des Urmodells zusammengesetzt; der Abdruck ist also genau dieselbe Fläche.
 
+V-Form: Knickt der Flügel, wird er an der Knickstelle in ebene Felder getrennt. Jedes Feld liegt flach in seiner eigenen
+Form; die V-Form steckt nur als Schräge in den Stirnflächen. Am Knick bekommen beide Seiten die halbe Änderung.
+
 Trennung: vorn an der Nasenkante, hinten an der unteren Ecke der Hinterkante. Von dort läuft die Trennfläche waagerecht
-zum Blockrand und folgt dabei Verwindung und V-Form. Entformt wird in z-Richtung; Winglets werden dafür flach gelegt.
+zum Blockrand und folgt dabei der Verwindung. Entformt wird in z-Richtung; Winglets werden dafür flach gelegt.
 
 Enden: Die freie Spitze ist geschlossen, davor liegt der Rand. An der Wurzel und am Übergang Flügel/Winglet endet der
 Block genau am Schnitt, die Form ist dort offen.
@@ -13,7 +16,7 @@ Mit Wurzelüberstand läuft das Wurzelprofil gerade über die Flügelmitte hinau
 ein Einsatz, der den Überstand genau ausfüllt.
 
 Vorder- und Hinterkante des Blocks folgen Nasen- und Endleiste im Abstand des Rands, damit gepfeilte Flügel keinen
-unnötig großen Block brauchen. Die Winglet-Form liegt neben der Flügelform, außerhalb der Spitze.
+unnötig großen Block brauchen. Die Formen weiterer Felder und des Winglets liegen nach außen versetzt daneben.
 
 Die Harzrinne (wahlweise) läuft in der Unterschale rund um den Abdruck und nimmt überschüssiges Harz auf. An der Wurzel und
 am Übergang Flügel/Winglet ist sie offen. Der Querschnitt ist halbrund, die Tiefe also die halbe Breite, senkrecht ab der Trennfläche gemessen.
@@ -26,19 +29,20 @@ Passbohrungen gehen senkrecht durch beide Schalen, in der Mitte des vorderen und
 import math
 import os
 import sys
+from itertools import groupby
 
 import FreeCAD
 import Part
 from FreeCAD import Vector
 
 sys.path.insert(0, os.environ["FLZ2CAD_ORDNER"])
-from flz2cad.fc_flaechen import SEITENPUNKTE, flaeche, koerper_anlegen, lies_flaechen, zu_koerpern
+from flz2cad.fc_flaechen import SEITENPUNKTE, flaeche, koerper_anlegen, lies_flaechen
 from flz2cad.fc_gemeinsam import lies_auftrag, schreibe_ergebnis, schreibe_sichtbarkeit
 from flz2cad.flz import lies_profilstellen
 from flz2cad.formrand import Linie, ausweichen, kleinste_platte, parallele, teilstellen
 from flz2cad.verlauf import Abschnitt
 
-ABSTAND_WINGLET = 50.0  # mm zwischen den Blöcken von Flügel und Winglet
+BLOCKABSTAND = 50.0     # mm zwischen den Blöcken benachbarter Felder und des Winglets
 KNOTENABSTAND = 10.0    # mm; so fein folgen Blockrand und Harzrinne der Nasen- und Endleiste
 MINDESTABSCHNITT = 40.0 # mm; kürzere Reste teilt sich der letzte Abschnitt mit seinem Nachbarn
 STIFTTIEFE = 10.5       # mm je Abschnitt, für 20 mm lange Stifte in den Fugen
@@ -46,18 +50,22 @@ STIFTSTEG = 2.0         # mm Material rund um ein Stiftloch
 MINDESTBODEN = 10.0     # mm Material über und unter dem Abdruck, wenn die Blockdicke nicht vorgegeben ist
 
 
-def flach_gelegt(teile: list) -> list:
-    """Dreht ein Winglet um die x-Achse, bis seine mittlere V-Form waagerecht liegt."""
+def flach_gelegt(teile: list, am_ort: bool) -> list:
+    """Dreht ein Feld um die x-Achse, bis seine V-Form waagerecht liegt; beim Winglet zählt die mittlere V-Form.
+
+    am_ort: Die Nase am Anfang des Felds bleibt, wo sie am Flügel ist; sonst liegt sie danach bei y = z = 0.
+    """
     a, b = teile[0].punkte[0][SEITENPUNKTE], teile[-1].punkte[-1][SEITENPUNKTE]
-    winkel = math.atan2(b[2] - a[2], b[1] - a[1])
+    winkel = math.atan2(b[2] - a[2], b[1] - a[1]) if teile[0].winglet else math.radians(teile[0].v_form)
     c, s = math.cos(winkel), math.sin(winkel)
+    ziel = a[1:] if am_ort else (0.0, 0.0)
 
     def drehe(p, um):
         y, z = p[1] - um[1], p[2] - um[2]
         return (p[0], y * c + z * s, -y * s + z * c)
 
-    return [Abschnitt(t.winglet, t.kennungen, t.s, [[drehe(p, a) for p in q] for q in t.punkte],
-                      t.richtungen and [[drehe(r, (0, 0, 0)) for r in q] for q in t.richtungen], t.eng) for t in teile]
+    return [Abschnitt(t.winglet, t.kennungen, t.s, [[(x, y + ziel[0], z + ziel[1]) for x, y, z in (drehe(p, a) for p in q)] for q in t.punkte],
+                      t.richtungen and [[drehe(r, (0, 0, 0)) for r in q] for q in t.richtungen], t.feld, t.v_form, t.eng) for t in teile]
 
 
 def fein(kurve):
@@ -444,6 +452,7 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
     umriss = [e for q in alle_ecken for e in q] + [p for k in vorn + hinten for p in k.discretize(20)]
     masse = kleinste_platte([(p.x, p.y) for p in umriss])
     return ergebnis | {"formen": formen, "hinterschnitt": hinterschnitt, "masse": masse, "bohrungen": bohrungen,
+                       "schraegen": [math.degrees(math.atan(e[2].y)) for e in enden],
                        "ohne_stift": ohne_stift}
 
 
@@ -451,22 +460,27 @@ auftrag = lies_auftrag()
 dok = FreeCAD.newDocument("Formhaelften")
 bericht, zu_duenn = [], []
 for nr, us, alle in lies_flaechen(lies_profilstellen(auftrag["flz"]), auftrag["hinterkante"], auftrag["verlauf"]):
-    bloecke = zu_koerpern(alle)
+    bloecke = [list(g) for _, g in groupby(alle, key=lambda t: t.feld)]
+    flach = [flach_gelegt(teile, teile is bloecke[0]) for teile in bloecke]
+    zahl = sum(not teile[0].winglet for teile in bloecke)
     y_aussen = 0.0
-    for teile in bloecke:
+    for i, teile in enumerate(flach):
         art = "Winglet" if teile[0].winglet else "Fluegel"
         name = f"{art.replace('ue', 'ü')} F{nr}"
-        e = formhaelften(flach_gelegt(teile) if teile[0].winglet else teile, us, teile is bloecke[-1], auftrag["rand"],
+        kennung = f"{art}_F{nr}"
+        if zahl > 1 and not teile[0].winglet:
+            name, kennung = f"{name} Feld {teile[0].feld + 1}", f"{kennung}_Feld{teile[0].feld + 1}"
+        e = formhaelften(teile, us, i == len(flach) - 1, auftrag["rand"],
                          auftrag["blockdicke"], auftrag["passbohrung"], auftrag["bohrabstand"],
-                         0.0 if teile[0].winglet else auftrag["wurzelueberstand"], auftrag["harzrinne"],
+                         auftrag["wurzelueberstand"] if i == 0 else 0.0, auftrag["harzrinne"],
                          auftrag["formteilung"])
         formen = e.pop("formen", None)
         if formen is None:
             zu_duenn.append({"name": name, "noetig": e["noetig"]})
             continue
         ys = [p.y for abschnitte in formen.values() for form in abschnitte for p in (q.Point for q in form.Vertexes)]
-        if teile[0].winglet:
-            weg = Vector(0, y_aussen + ABSTAND_WINGLET - min(ys), 0)
+        if i:
+            weg = Vector(0, y_aussen + BLOCKABSTAND - min(ys), 0)
             matrix = FreeCAD.Matrix()
             matrix.move(weg)
             formen = {haelfte: [form.transformed(matrix, copy=True) for form in abschnitte]
@@ -477,15 +491,15 @@ for nr, us, alle in lies_flaechen(lies_profilstellen(auftrag["flz"]), auftrag["h
         y_aussen = max(y_aussen, *ys)
         haelften = []
         for haelfte, abschnitte in formen.items():
-            for i, form in enumerate(abschnitte, 1):
-                kurz, lang = (f"_{i}", f" Teil {i}") if len(abschnitte) > 1 else ("", "")
+            for k, form in enumerate(abschnitte, 1):
+                kurz, lang = (f"_{k}", f" Teil {k}") if len(abschnitte) > 1 else ("", "")
                 y = [q.Point.y for q in form.Vertexes]
-                haelften.append(koerper_anlegen(dok, form, f"{haelfte}_{art}_F{nr}{kurz}", f"{haelfte} {name}{lang}")
+                haelften.append(koerper_anlegen(dok, form, f"{haelfte}_{kennung}{kurz}", f"{haelfte} {name}{lang}")
                                 | {"laenge": max(y) - min(y) if lang else 0.0})
-        if auftrag["einsatz"] and not teile[0].winglet:
+        if auftrag["einsatz"] and i == 0:
             form = einsatz(flaeche(teile[0], us), us, auftrag["wurzelueberstand"])
-            haelften.append(koerper_anlegen(dok, form, f"Einsatz_{art}_F{nr}", f"Einsatz {name}"))
-        bericht.append(e | {"name": name, "haelften": haelften})
+            haelften.append(koerper_anlegen(dok, form, f"Einsatz_{kennung}", f"Einsatz {name}"))
+        bericht.append(e | {"name": name, "winglet": teile[0].winglet, "v_form": teile[0].v_form, "haelften": haelften})
 if bericht and not zu_duenn:
     dok.saveAs(auftrag["ziel"])
     schreibe_sichtbarkeit(auftrag["ziel"], dok.Objects)
