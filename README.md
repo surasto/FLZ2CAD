@@ -1,7 +1,7 @@
 # FLZ2CAD
 
 Kommandozeilen-Skripte, die aus einer `.flz` von FLZ_Vortex CAD-Dateien erzeugen.
-Benötigt nur Python 3 (ab 3.10), keine weiteren Pakete. `rippen_freecad.py` und `form_freecad.py` brauchen zusätzlich FreeCAD (getestet mit
+Benötigt nur Python 3 (ab 3.10), keine weiteren Pakete. `rippen_freecad.py`, `form_freecad.py` und `formhaelften_freecad.py` brauchen zusätzlich FreeCAD (getestet mit
 1.1.1): gesucht wird in der Umgebungsvariable `FREECAD`, im `PATH` und als AppImage in `~/Applications`.
 
 ## Projektordner
@@ -17,6 +17,7 @@ projekte/Stella1/profile_svg/…
 projekte/Stella1/rippen.FCStd
 projekte/Stella1/urmodell_trapez.FCStd, urmodell_spline.FCStd
 projekte/Stella1/kern_trapez.FCStd, kern_spline.FCStd    (nur mit --kern)
+projekte/Stella1/formhaelften_trapez.FCStd, formhaelften_spline.FCStd
 ```
 
 `projekte/` ist nicht im Git (`.gitignore`), weil sich alles aus der `.flz` neu erzeugen lässt.
@@ -124,6 +125,27 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 - An der freien Spitze ist der Kern um die Laminatdicke kürzer. An der Wurzel und am Übergang Flügel/Winglet nicht.
 - Ist ein Flügel oder Winglet irgendwo zu dünn für einen Kern, wird dieser Körper ausgelassen und das gemeldet.
 
+## formhaelften_freecad.py – Negativ-Formhälften in FreeCAD
+
+```bash
+./formhaelften_freecad.py /pfad/zu/Stella1.FLZ --verlauf spline --rand 30
+```
+
+| Option | Wirkung |
+|---|---|
+| `--verlauf`, `--hinterkante` | wie beim Urmodell; gleiche Werte ergeben genau dessen Fläche |
+| `--rand MM` | Rand vor der Nase, hinter der Hinterkante und vor der Spitze (Standard: 30) |
+| `--blockdicke MM` | Dicke des Rohblocks je Hälfte (Standard: so dick, dass mindestens 10 mm Boden bleiben) |
+| `--ueberschreiben`, `--projekt NAME`, `--aktualisieren` | wie bei `rippen_freecad.py` |
+
+- Je Flügel und Winglet entstehen eine Unter- und eine Oberschale als getrennte Körper, in geschlossener Lage.
+- Getrennt wird an der Nasenkante und an der unteren Ecke der Hinterkante. Von dort läuft die Trennfläche waagerecht zum
+  Rand; bei Verwindung oder V-Form ist sie deshalb nicht eben.
+- Entformt wird senkrecht. Winglets sind dafür flach gelegt und liegen nicht mehr an ihrer Stelle am Flügel.
+- Die Spitze ist geschlossen. An der Wurzel und am Übergang Flügel/Winglet ist die Form offen und endet genau am Schnitt.
+- Nur die rechte Hälfte; für die linke die Schalen in FreeCAD an der xz-Ebene spiegeln.
+- Passstifte und Harzrinne fehlen noch.
+
 ## Aufbau
 
 - `flz2cad/flz.py`: liest die `.flz`, liefert alle Profilstellen mit Lage (Formatbeschreibung im Kopf der Datei)
@@ -137,6 +159,9 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 - `rippen_freecad.py`: Skript für das Rippenmodell
 - `flz2cad/verlauf.py`: Verlauf zwischen den Profilen (Trapez oder Spline), Gehrung an V-Form-Knicken
 - `flz2cad/kern.py`: verkleinert ein Profil um die Laminatdicke
+- `flz2cad/fc_flaechen.py`: Flächen des Urmodells, gemeinsam für Urmodell, Kern und Formhälften
 - `flz2cad/fc_form.py`: Arbeitsskript für Urmodell und Kern, läuft in FreeCAD
 - `flz2cad/fc_gemeinsam.py`: gemeinsame Teile der Arbeitsskripte
 - `form_freecad.py`: Skript für das Urmodell
+- `flz2cad/fc_formhaelften.py`: Arbeitsskript für die Formhälften, läuft in FreeCAD
+- `formhaelften_freecad.py`: Skript für die Formhälften
