@@ -153,9 +153,8 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 | `--blockdicke MM` | Dicke des Rohblocks je Hälfte (Standard: so dick, dass mindestens 10 mm Boden bleiben) |
 | `--passbohrung MM` | Durchmesser der Passbohrungen (Standard: 5,1 für übliche 5-mm-Regalbodenträger; 0 = keine) |
 | `--bohrabstand MM` | größter Abstand der Passbohrungen längs (Standard: 200) |
-| `--wurzelueberstand MM` | Form gerade über die Flügelmitte hinaus verlängern, zum Besäumen des Laminats (Standard: 0) |
-| `--einsatz` | Einsatz als eigenen Körper mit erzeugen, so lang wie der Überstand, zusammen mit `--laminat` |
-| `--laminat MM` | Laminatdicke je Seite; um dieses Maß wird der Einsatz rundum kleiner |
+| `--wurzelueberstand MM` | Form gerade über die Flügelmitte hinaus verlängern, Platz für den Einsatz (Standard: 0) |
+| `--einsatz` | Einsatz als eigenen Körper mit erzeugen; er füllt den Überstand genau aus |
 | `--ueberschreiben`, `--projekt NAME`, `--aktualisieren` | wie bei `rippen_freecad.py` |
 
 - Je Flügel und Winglet entstehen eine Unter- und eine Oberschale als getrennte Körper, in geschlossener Lage.
@@ -176,12 +175,12 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 ### Wurzelüberstand und Einsatz
 
 ```bash
-./formhaelften_freecad.py /pfad/zu/Stella1.FLZ --verlauf spline --wurzelueberstand 20 --einsatz --laminat 0.5
+./formhaelften_freecad.py /pfad/zu/Stella1.FLZ --verlauf spline --wurzelueberstand 20 --einsatz
 ```
 
-- Im Überstand läuft das Wurzelprofil unverändert weiter, nach -y. Die Kante bei y = 0 ist die Flügelmitte, dort wird
-  besäumt.
-- Der Einsatz füllt den Überstand aus, rundum um die Laminatdicke kleiner, und stößt bündig an den Kern mit demselben Untermaß.
+- Im Überstand läuft das Wurzelprofil unverändert weiter, nach -y. Die Kante bei y = 0 ist die Flügelmitte.
+- Der Einsatz füllt den Überstand genau aus, ohne Untermaß und ohne Spiel: Dort liegt kein Laminat, es stößt bei y = 0 an
+  den Einsatz.
   In ihn kommen die Löcher für Steckungsrohr, Stifte und Kabel: Skizze auf eine ebene Stirnfläche, dann „Tasche“.
 - Einsatz, Kern und Urmodell haben dasselbe Koordinatensystem. Ein Loch an gleicher Stelle x/z fluchtet also.
 - Bei erneutem Erzeugen mit `--ueberschreiben` gehen eigene Bearbeitungen verloren (die alte Datei bleibt als `.FCBak`).

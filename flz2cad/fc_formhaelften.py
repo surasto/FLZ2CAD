@@ -9,8 +9,8 @@ zum Blockrand und folgt dabei Verwindung und V-Form. Entformt wird in z-Richtung
 Enden: Die freie Spitze ist geschlossen, davor liegt der Rand. An der Wurzel und am Übergang Flügel/Winglet endet der
 Block genau am Schnitt, die Form ist dort offen.
 
-Mit Wurzelüberstand läuft das Wurzelprofil gerade über die Flügelmitte hinaus (nach -y), dort wird das Laminat später
-besäumt. Dazu gibt es einen Einsatz, der den Überstand ausfüllt, rundum um die Laminatdicke kleiner.
+Mit Wurzelüberstand läuft das Wurzelprofil gerade über die Flügelmitte hinaus (nach -y). Dort liegt kein Laminat, sondern
+ein Einsatz, der den Überstand genau ausfüllt.
 
 Vorder- und Hinterkante des Blocks folgen Nasen- und Endleiste im Abstand des Rands, damit gepfeilte Flügel keinen
 unnötig großen Block brauchen. Die Winglet-Form liegt neben der Flügelform, außerhalb der Spitze.
@@ -30,10 +30,8 @@ from flz2cad.fc_flaechen import SEITENPUNKTE, flaeche, koerper_anlegen, lies_fla
 from flz2cad.fc_gemeinsam import lies_auftrag, schreibe_ergebnis, schreibe_sichtbarkeit
 from flz2cad.flz import lies_profilstellen
 from flz2cad.formrand import Linie, kleinste_platte, parallele
-from flz2cad.kern import kernprofil
 from flz2cad.verlauf import Abschnitt
 
-EINSATZKANTE = 0.1      # mm; hier endet der Einsatz hinten, wie der Kern in der Voreinstellung
 ABSTAND_WINGLET = 50.0  # mm zwischen den Blöcken von Flügel und Winglet
 MINDESTBODEN = 10.0     # mm Material über und unter dem Abdruck, wenn die Blockdicke nicht vorgegeben ist
 
@@ -116,32 +114,12 @@ def fest(seiten: list):
     return k
 
 
-def einsatz(punkte: list, us: list, laminat: float, laenge: float):
-    """Klotz mit dem um die Laminatdicke verkleinerten Wurzelprofil, von der Flügelmitte bis zum Ende des Überstands.
-
-    punkte: dichte Punkte rund um das Wurzelprofil. None = das Profil ist zu dünn.
-    """
-    null = min(punkte, key=lambda p: p.x)
-    ex = ((punkte[0] + punkte[-1]) * 0.5 - null).normalize()
-    ey = ex.cross(Vector(0, 1, 0)).normalize()
-    if ey.z < 0:
-        ey = -ey
-    eben2 = [((p - null).dot(ex), (p - null).dot(ey)) for p in punkte]
-    normalen = []
-    for i in range(len(eben2)):
-        (x1, y1), (x2, y2) = eben2[max(i - 1, 0)], eben2[min(i + 1, len(eben2) - 1)]
-        d = math.hypot(x2 - x1, y2 - y1)
-        normalen.append(((y2 - y1) / d, -(x2 - x1) / d))        # nach außen: rechts vom Umlaufsinn
-    profil = kernprofil(eben2, normalen, [laminat] * len(eben2), laminat, EINSATZKANTE, SEITENPUNKTE)
-    if profil is None:
-        return None
-    kanten = []
-    for bereich in (slice(0, SEITENPUNKTE + 1), slice(SEITENPUNKTE, None)):
-        k = Part.BSplineCurve()
-        k.interpolate(Points=[null + ex * x + ey * y for x, y in profil[bereich]], Parameters=us[bereich])
-        kanten.append(k.toShape())
-    schluss = Part.makeLine(null + ex * profil[-1][0] + ey * profil[-1][1], null + ex * profil[0][0] + ey * profil[0][1])
-    return Part.Face(Part.Wire([*kanten, schluss])).extrude(Vector(0, -laenge, 0))
+def einsatz(f, us: list, laenge: float):
+    """Klotz mit genau dem Wurzelprofil der Fläche f, von der Flügelmitte bis zum Ende des Überstands."""
+    k = f.vIso(f.bounds()[2])
+    nase, ende = us[SEITENPUNKTE], us[-1]
+    schluss = Part.makeLine(k.value(ende), k.value(us[0]))
+    return eben([k.toShape(us[0], nase), k.toShape(nase, ende), schluss]).extrude(Vector(0, -laenge, 0))
 
 
 def bohrpunkte(vorn: Linie, hinten: Linie, y_anfang: float, y_ende: float, rand: float, abstand: float) -> list:
@@ -302,7 +280,7 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
 
 auftrag = lies_auftrag()
 dok = FreeCAD.newDocument("Formhaelften")
-bericht, zu_duenn, ohne_einsatz = [], [], []
+bericht, zu_duenn = [], []
 for nr, us, alle in lies_flaechen(lies_profilstellen(auftrag["flz"]), auftrag["hinterkante"], auftrag["verlauf"]):
     bloecke = zu_koerpern(alle)
     y_aussen = 0.0
@@ -328,15 +306,10 @@ for nr, us, alle in lies_flaechen(lies_profilstellen(auftrag["flz"]), auftrag["h
         haelften = [koerper_anlegen(dok, form, f"{haelfte}_{art}_F{nr}", f"{haelfte} {name}")
                     for haelfte, form in formen.items()]
         if auftrag["einsatz"] and not teile[0].winglet:
-            f = flaeche(teile[0], us)
-            dicht = [u + (w - u) * i / 4 for u, w in zip(us, us[1:]) for i in range(4)] + [us[-1]]
-            form = einsatz([f.value(u, f.bounds()[2]) for u in dicht], us, auftrag["einsatz"], auftrag["wurzelueberstand"])
-            if form is None:
-                ohne_einsatz.append(name)
-            else:
-                haelften.append(koerper_anlegen(dok, form, f"Einsatz_{art}_F{nr}", f"Einsatz {name}"))
+            form = einsatz(flaeche(teile[0], us), us, auftrag["wurzelueberstand"])
+            haelften.append(koerper_anlegen(dok, form, f"Einsatz_{art}_F{nr}", f"Einsatz {name}"))
         bericht.append(e | {"name": name, "haelften": haelften})
-if bericht and not zu_duenn and not ohne_einsatz:
+if bericht and not zu_duenn:
     dok.saveAs(auftrag["ziel"])
     schreibe_sichtbarkeit(auftrag["ziel"], dok.Objects)
-schreibe_ergebnis({"formen": bericht, "zu_duenn": zu_duenn, "ohne_einsatz": ohne_einsatz})
+schreibe_ergebnis({"formen": bericht, "zu_duenn": zu_duenn})

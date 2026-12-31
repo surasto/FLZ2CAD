@@ -7,7 +7,7 @@ Urmodells aus urmodell_freecad.py bei gleichem --verlauf und gleicher --hinterka
 Mit --wurzelueberstand läuft die Form über die Flügelmitte hinaus, --einsatz baut dazu den Klotz für Steckungsrohr und
 Stifte.
 
-Beispiel:  ./formhaelften_freecad.py ~/Flugzeuge/Accio.FLZ --verlauf spline --wurzelueberstand 20 --einsatz --laminat 0.5
+Beispiel:  ./formhaelften_freecad.py ~/Flugzeuge/Accio.FLZ --verlauf spline --wurzelueberstand 20 --einsatz
 Ergebnis:  projekte/Accio/formhaelften_spline.FCStd
 """
 import argparse
@@ -52,9 +52,7 @@ def main() -> int:
     parser.add_argument("--wurzelueberstand", type=null_oder_positiv, default=0.0, metavar="MM",
                         help="Form gerade über die Flügelmitte hinaus verlängern (Standard: 0)")
     parser.add_argument("--einsatz", action="store_true",
-                        help="Einsatz für den Überstand als eigenen Körper mit erzeugen, dazu --laminat angeben")
-    parser.add_argument("--laminat", type=positive_zahl, default=0.0, metavar="MM",
-                        help="Dicke des Laminats auf jeder Seite; um dieses Maß wird der Einsatz rundum kleiner")
+                        help="Einsatz für den Überstand als eigenen Körper mit erzeugen, er füllt ihn genau aus")
     parser.add_argument("--projekt", metavar="NAME", help="Name des Projektordners (Standard: Name der .flz)")
     parser.add_argument("--aktualisieren", action="store_true",
                         help="geänderte .flz ins vorhandene Projekt übernehmen")
@@ -68,10 +66,6 @@ def main() -> int:
                                 f"{arg.passbohrung + 2 * STEG:g} mm breit sein (--rand).")
         if arg.einsatz and not arg.wurzelueberstand:
             raise ProjektFehler("--einsatz braucht einen Überstand, den er ausfüllt (--wurzelueberstand).")
-        if arg.einsatz and not arg.laminat:
-            raise ProjektFehler("--einsatz braucht die Laminatdicke je Seite, zum Beispiel --laminat 0.5.")
-        if arg.laminat and not arg.einsatz:
-            raise ProjektFehler("--laminat wirkt nur zusammen mit --einsatz.")
         projekt, flz = oeffne_projekt(arg.flz, arg.projekt, arg.aktualisieren)
         ziel = projekt / f"formhaelften_{arg.verlauf}.FCStd"
         if ziel.exists() and not arg.ueberschreiben:
@@ -85,19 +79,16 @@ def main() -> int:
                               {"flz": str(flz), "ziel": str(ziel), "verlauf": arg.verlauf, "rand": arg.rand,
                                "blockdicke": arg.blockdicke, "hinterkante": arg.hinterkante,
                                "passbohrung": arg.passbohrung, "bohrabstand": arg.bohrabstand,
-                               "wurzelueberstand": arg.wurzelueberstand, "einsatz": arg.laminat})
+                               "wurzelueberstand": arg.wurzelueberstand, "einsatz": arg.einsatz})
         if ergebnis["zu_duenn"]:
             raise ProjektFehler("Blockdicke zu klein, keine Datei geschrieben. " + ", ".join(
                 f"{z['name']} braucht mehr als {z['noetig']:.1f} mm" for z in ergebnis["zu_duenn"]) + ".")
-        if ergebnis["ohne_einsatz"]:
-            raise ProjektFehler(f"Kein Einsatz möglich bei {', '.join(ergebnis['ohne_einsatz'])}, keine Datei geschrieben: "
-                                f"Für {arg.laminat:g} mm Laminat je Seite ist die Wurzel zu dünn.")
     except ProjektFehler as fehler:
         print(f"Fehler: {fehler}", file=sys.stderr)
         return 1
 
     if arg.wurzelueberstand and not arg.einsatz:
-        print("Hinweis: Überstand ohne Einsatz. Für den Einsatz zusätzlich --einsatz und --laminat angeben.",
+        print("Hinweis: Überstand ohne Einsatz. Für den Einsatz zusätzlich --einsatz angeben.",
               file=sys.stderr)
     print(f"Formhälften ({arg.verlauf}): {ziel}")
     gut = True
