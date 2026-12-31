@@ -178,3 +178,7 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 - `urmodell_freecad.py`: Skript für Urmodell und Kern
 - `flz2cad/fc_formhaelften.py`: Arbeitsskript für die Formhälften, läuft in FreeCAD
 - `formhaelften_freecad.py`: Skript für die Formhälften
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE).
