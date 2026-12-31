@@ -11,6 +11,7 @@ Beispiel:  ./formhaelften_freecad.py ~/Flugzeuge/Accio.FLZ --verlauf spline --wu
 Ergebnis:  projekte/Accio/formhaelften_spline.FCStd
 """
 import argparse
+import math
 import sys
 from pathlib import Path
 
@@ -101,11 +102,13 @@ def main() -> int:
     print(f"Formhälften ({arg.verlauf}): {ziel}")
     gut = True
     for f in ergebnis["formen"]:
-        print(f"  {f['name']}: Rohblock je Hälfte {f['masse'][0]:.0f} × {f['masse'][1]:.0f} × {f['dicke']:g} mm, "
-              f"dünnster Boden {f['boden']:.1f} mm")
+        print(f"  {f['name']}: kleinste Platte je Hälfte {f['masse'][0]:.0f} × {f['masse'][1]:.0f} × {f['dicke']:g} mm"
+              + (f", Form darin um {abs(f['masse'][2]):.0f}° gedreht" if abs(f["masse"][2]) >= 0.5 else "")
+              + f", dünnster Boden {f['boden']:.1f} mm")
         if f["bohrungen"]:
-            print(f"    {len(f['bohrungen'])} Passbohrungen, Durchmesser {arg.passbohrung:g} mm, Abstand längs "
-                  f"{f['bohrungen'][1][1] - f['bohrungen'][0][1]:.1f} mm")
+            abstaende = [math.dist(*reihe[:2]) for reihe in f["bohrungen"]]
+            print(f"    {sum(map(len, f['bohrungen']))} Passbohrungen, Durchmesser {arg.passbohrung:g} mm, Abstand vorn "
+                  f"{abstaende[0]:.0f} mm, hinten {abstaende[1]:.0f} mm")
         for h in f["haelften"]:
             gut &= h["gut"]
             print(f"    {h['name']}: {h['volumen']:.0f} cm³" + ("" if h["gut"] else "  FEHLERHAFT"))

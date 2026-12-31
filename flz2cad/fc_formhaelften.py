@@ -12,6 +12,9 @@ Block genau am Schnitt, die Form ist dort offen.
 Mit Wurzelüberstand läuft das Wurzelprofil gerade über die Flügelmitte hinaus (nach -y), dort wird das Laminat später
 besäumt. Dazu gibt es einen Einsatz, der den Überstand ausfüllt, rundum um die Laminatdicke kleiner.
 
+Vorder- und Hinterkante des Blocks folgen Nasen- und Endleiste im Abstand des Rands, damit gepfeilte Flügel keinen
+unnötig großen Block brauchen. Die Winglet-Form liegt neben der Flügelform, außerhalb der Spitze.
+
 Passbohrungen gehen senkrecht durch beide Schalen, in der Mitte des vorderen und hinteren Rands.
 """
 import math
@@ -26,10 +29,12 @@ sys.path.insert(0, os.environ["FLZ2CAD_ORDNER"])
 from flz2cad.fc_flaechen import SEITENPUNKTE, flaeche, koerper_anlegen, lies_flaechen, zu_koerpern
 from flz2cad.fc_gemeinsam import lies_auftrag, schreibe_ergebnis, schreibe_sichtbarkeit
 from flz2cad.flz import lies_profilstellen
+from flz2cad.formrand import Linie, kleinste_platte, parallele
 from flz2cad.kern import kernprofil
 from flz2cad.verlauf import Abschnitt
 
 EINSATZKANTE = 0.1      # mm; hier endet der Einsatz hinten, wie der Kern in der Voreinstellung
+ABSTAND_WINGLET = 50.0  # mm zwischen den Blöcken von Flügel und Winglet
 MINDESTBODEN = 10.0     # mm Material über und unter dem Abdruck, wenn die Blockdicke nicht vorgegeben ist
 
 
@@ -47,18 +52,51 @@ def flach_gelegt(teile: list) -> list:
                       t.richtungen and [[drehe(r, (0, 0, 0)) for r in q] for q in t.richtungen], t.eng) for t in teile]
 
 
-def streifen(kurve, achse: str, wert: float):
-    """Fläche von einer Kurve waagerecht bis zum Blockrand (achse = wert), dazu ihre Randkante."""
+def streifen(kurve, versetze):
+    """Fläche von einer Kurve bis zu einer zweiten, deren Pole versetze(Pol) liefert, dazu die zweite als Kante."""
     pole = kurve.getPoles()
-    rand = [Vector(p) for p in pole]
-    for p in rand:
-        setattr(p, achse, wert)
+    rand = [versetze(p) for p in pole]
     # Quer in Millimetern parametriert wie längs; mit 0 bis 1 misslingen FreeCAD Schnitte mit breiten Streifen
     breite = max((p - q).Length for p, q in zip(rand, pole))
     f = Part.BSplineSurface()
     f.buildFromPolesMultsKnots([rand, pole], [2, 2], kurve.getMultiplicities(), [0, breite], kurve.getKnots(),
                                False, False, 1, kurve.Degree)
     return f.toShape(), f.uIso(0).toShape()
+
+
+def seitenwand(kanten: list, enden: list, steigung: tuple, z: float) -> tuple[list, list, list]:
+    """Senkrechte Wand von den Kanten am Blockrand bis zur Außenseite in der Höhe z.
+
+    enden: je Ende (Wurzel, Spitze) der Eckpunkt und die Richtung der Stirnwand nach oben. An einer schrägen Stirnwand
+    wird die Wand entweder schräg abgeschnitten oder durch ein Dreieck in Richtung steigung (x je y) verlängert.
+    Liefert die Wandflächen sowie je Ende die Kanten zur Stirnwand und den Eckpunkt auf der Außenseite.
+    """
+    flaechen = [streifen(q.Curve.toBSpline(q.FirstParameter, q.LastParameter), lambda p: Vector(p.x, p.y, z))[0]
+                for q in kanten]
+    grenzen, ecken = [], []
+    for (ecke, richtung), nach_aussen, x_je_y in zip(enden, (-1, 1), steigung):
+        lot = Vector(ecke.x, ecke.y, z)
+        y = richtung.y * (z - ecke.z)
+        if abs(y) < 1e-6:
+            grenzen.append(linie(ecke, lot))
+            ecken.append(lot)
+        elif y * nach_aussen > 0:
+            spitze = lot + Vector(max(-1.0, min(1.0, x_je_y)) * y, y, 0)        # höchstens 45°, sonst ragt eine Ecke weit vor
+            flaechen.append(eben(linie(ecke, lot, spitze, ecke)))
+            grenzen.append(linie(ecke, spitze))
+            ecken.append(spitze)
+        else:
+            normale = Vector(0, 1, -richtung.y).normalize() * nach_aussen       # aus dem Block heraus
+            scheibe = Part.makePlane(20000, 20000, Vector(0, 0, 0))
+            scheibe.translate(Vector(-10000, -10000, 0))
+            scheibe.Placement = FreeCAD.Placement(ecke, FreeCAD.Rotation(Vector(0, 0, 1), normale)) * scheibe.Placement
+            weg = scheibe.extrude(normale * 1000)
+            flaechen = [f for q in flaechen for f in q.cut(weg).Faces]
+            schnitt = [q for f in flaechen for q in f.Edges
+                       if all(abs((p - ecke).dot(normale)) < 1e-5 for p in q.discretize(5))]
+            grenzen.append(schnitt)
+            ecken.append(next(v.Point for q in schnitt for v in q.Vertexes if abs(v.Point.z - z) < 1e-6))
+    return flaechen, grenzen, ecken
 
 
 def eben(kanten: list):
@@ -106,11 +144,22 @@ def einsatz(punkte: list, us: list, laminat: float, laenge: float):
     return Part.Face(Part.Wire([*kanten, schluss])).extrude(Vector(0, -laenge, 0))
 
 
-def bohrpunkte(x_vorn: float, x_hinten: float, y_anfang: float, y_ende: float, rand: float, abstand: float) -> list:
-    """Mittelpunkte (x, y) der Passbohrungen: in Randmitte, gleichmäßig verteilt, höchstens abstand auseinander."""
+def bohrpunkte(vorn: Linie, hinten: Linie, y_anfang: float, y_ende: float, rand: float, abstand: float) -> list:
+    """Mittelpunkte der Passbohrungen, je eine Reihe vorn und hinten: in Randmitte, höchstens abstand auseinander."""
     y0, y1 = y_anfang + rand / 2, y_ende - rand / 2
-    anzahl = max(1, math.ceil((y1 - y0) / abstand - 1e-9))
-    return [(x, y0 + (y1 - y0) * i / anzahl) for x in (x_vorn + rand / 2, x_hinten - rand / 2) for i in range(anzahl + 1)]
+    reihen = []
+    for kante, nach_innen in ((vorn, 1), (hinten, -1)):
+        n = max(2, math.ceil((y1 - y0) / 2))
+        weg = [(parallele(kante, rand / 2, nach_innen, y), y) for y in (y0 + (y1 - y0) * i / n for i in range(n + 1))]
+        laenge = [0.0]
+        for a, b in zip(weg, weg[1:]):
+            laenge.append(laenge[-1] + math.dist(a, b))
+        # Gleichmäßig entlang der Kante verteilen
+        anzahl = max(1, math.ceil(laenge[-1] / abstand - 1e-9))
+        wo_y = Linie([(s, q[1]) for s, q in zip(laenge, weg)])
+        reihen.append([(parallele(kante, rand / 2, nach_innen, y), y)
+                       for y in (wo_y(laenge[-1] * i / anzahl) for i in range(anzahl + 1))])
+    return reihen
 
 
 def groesster_hinterschnitt(flaechen: list, us: list) -> tuple[float, float]:
@@ -142,8 +191,11 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
         _, _, v0, v1 = f.bounds()
         n = max(12, int((v1 - v0) / 5))
         netz += [[f.value(u, v0 + (v1 - v0) * i / n) for u in us] for i in range(n + 1)]
-    x_vorn = min(p[SEITENPUNKTE].x for p in netz) - rand
-    x_hinten = max(max(p[0].x, p[-1].x) for p in netz) + rand
+    # Blockkanten von oben gesehen: parallel zu Nasen- und Endleiste
+    nasenlinie = Linie([(p[SEITENPUNKTE].y, p[SEITENPUNKTE].x) for p in netz], rand)
+    endlinie = Linie([(p[-1].y, max(p[0].x, p[-1].x)) for p in netz], rand)
+    kante_vorn = Linie([(y, parallele(nasenlinie, rand, -1, y)) for y in nasenlinie.y], rand)
+    kante_hinten = Linie([(y, parallele(endlinie, rand, 1, y)) for y in endlinie.y], rand)
 
     # Abdruck und Trennfläche; vorn und hinten sammeln die Kanten am Blockrand
     oben, unten, trennung, vorn, hinten = [], [], [], [], []
@@ -152,8 +204,8 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
         oben += [f.toShape(us[0], nase, v0, v1),
                  Part.makeRuledSurface(f.uIso(us[0]).toShape(), f.uIso(ende).toShape())]     # Hinterkante
         unten.append(f.toShape(nase, ende, v0, v1))
-        for u, x, sammler in ((nase, x_vorn, vorn), (ende, x_hinten, hinten)):
-            seite, kante = streifen(f.uIso(u), "x", x)
+        for u, x, sammler in ((nase, kante_vorn, vorn), (ende, kante_hinten, hinten)):
+            seite, kante = streifen(f.uIso(u), lambda p: Vector(x(p.y), p.y, p.z))
             trennung.append(seite)
             sammler.append(kante)
     trennpunkte = [p[SEITENPUNKTE] for p in netz] + [p[-1] for p in netz]
@@ -165,7 +217,7 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
         n, h = k.value(nase), k.value(ende)
         profil_oben, profil_unten = k.toShape(us[0], nase), k.toShape(nase, ende)
         schluss = Part.makeLine(k.value(us[0]), h)
-        a, b = Vector(x_vorn, n.y, n.z), Vector(x_hinten, h.y, h.z)
+        a, b = Vector(kante_vorn(n.y), n.y, n.z), Vector(kante_hinten(h.y), h.y, h.z)
         if v == flaechen[0].bounds()[2] and ueberstand:
             # Wurzelprofil, Hinterkante und Trennfläche gerade nach -y verlängern
             weg = Vector(0, -ueberstand, 0)
@@ -191,8 +243,8 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
         oben.append(eben([profil_oben, schluss, trennlinie.toShape()]))
         unten.append(eben([profil_unten, trennlinie.toShape()]))
         y = max(p.y for p in netz[-1]) + rand
-        seite, kante = streifen(trennlinie, "y", y)
-        n2, h2, a2, b2 = Vector(n.x, y, n.z), Vector(h.x, y, h.z), Vector(x_vorn, y, n.z), Vector(x_hinten, y, h.z)
+        seite, kante = streifen(trennlinie, lambda p: Vector(p.x, y, p.z))
+        n2, h2, a2, b2 = Vector(n.x, y, n.z), Vector(h.x, y, h.z), Vector(a.x, y, n.z), Vector(b.x, y, h.z)
         trennung += [seite, eben(linie(n, a, a2, n2, n)), eben(linie(h, b, b2, h2, h))]
         vorn += linie(a, a2)
         hinten += linie(b, b2)
@@ -215,26 +267,36 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
     formen, alle_ecken = {}, []
     for name, abdruck, z, nr in (("Unterschale", unten, hoechster - dicke, 4), ("Oberschale", oben, tiefster + dicke, 3)):
         (a, b, *_), (c, d, *_) = enden
-        ecken = [p + e[2] * (z - p.z) for e in enden for p in e[:2]]            # a, b, c, d auf der Außenseite
-        a1, b1, c1, d1 = ecken
-        alle_ecken.append([a, b, c, d, *ecken])
-        waende = [eben(vorn + linie(a, a1, c1, c)), eben(hinten + linie(b, b1, d1, d)), eben(linie(a1, b1, d1, c1, a1)),
-                  eben(enden[0][nr] + linie(b, b1, a1, a)), eben(enden[1][nr] + linie(d, d1, c1, c))]
+        waende, aussen, stirn, ecken = [], [], [list(e[nr]) for e in enden], []
+        for kanten, k, s in ((vorn, kante_vorn, 0), (hinten, kante_hinten, 1)):
+            seite, seitenkanten, eckpunkte = seitenwand(kanten, [(e[s], e[2]) for e in enden], k.steigung, z)
+            waende += seite
+            aussen += [q for f in seite for q in f.Edges if all(abs(v.Point.z - z) < 1e-6 for v in q.Vertexes)]
+            for sammler, q in zip(stirn, seitenkanten):
+                sammler += q
+            ecken.append(eckpunkte)
+        (a1, c1), (b1, d1) = ecken
+        alle_ecken.append([a, b, c, d, a1, b1, c1, d1])
+        waende.append(eben(aussen + linie(a1, b1) + linie(c1, d1)))
+        waende += [eben(stirn[0] + linie(b1, a1)), eben(stirn[1] + linie(d1, c1))]
         formen[name] = fest(abdruck + trennung + waende)
 
     bohrungen = []
     if bohrung:
         # Schräge Stirnwände: Es zählt die Strecke, auf der beide Blöcke in ganzer Höhe vorhanden sind
-        bohrungen = bohrpunkte(x_vorn, x_hinten, max(p.y for q in alle_ecken for p in (q[0], q[1], q[4], q[5])),
+        block_vorn, block_hinten = (Linie([(p.y, p.x) for k in kanten for p in k.discretize(100)], rand)
+                                    for kanten in (vorn, hinten))
+        bohrungen = bohrpunkte(block_vorn, block_hinten, max(p.y for q in alle_ecken for p in (q[0], q[1], q[4], q[5])),
                                min(p.y for q in alle_ecken for p in (q[2], q[3], q[6], q[7])), rand, bohrabstand)
         unterkante, hoehe = hoechster - dicke - 1, 2 * dicke + 2
-        stifte = [Part.makeCylinder(bohrung / 2, hoehe, Vector(x, y, unterkante)) for x, y in bohrungen]
+        stifte = [Part.makeCylinder(bohrung / 2, hoehe, Vector(x, y, unterkante)) for reihe in bohrungen for x, y in reihe]
         for name, form in formen.items():
             gebohrt = form.cut(stifte)
             formen[name] = gebohrt.Solids[0] if len(gebohrt.Solids) == 1 else gebohrt
 
     hinterschnitt = groesster_hinterschnitt(flaechen, us)
-    masse = (x_hinten - x_vorn, max(e.y for e in ecken) - min(e.y for e in ecken))
+    umriss = [e for q in alle_ecken for e in q] + [p for k in vorn + hinten for p in k.discretize(20)]
+    masse = kleinste_platte([(p.x, p.y) for p in umriss])
     return ergebnis | {"formen": formen, "hinterschnitt": hinterschnitt, "masse": masse, "bohrungen": bohrungen}
 
 
@@ -243,6 +305,7 @@ dok = FreeCAD.newDocument("Formhaelften")
 bericht, zu_duenn, ohne_einsatz = [], [], []
 for nr, us, alle in lies_flaechen(lies_profilstellen(auftrag["flz"]), auftrag["hinterkante"], auftrag["verlauf"]):
     bloecke = zu_koerpern(alle)
+    y_aussen = 0.0
     for teile in bloecke:
         art = "Winglet" if teile[0].winglet else "Fluegel"
         name = f"{art.replace('ue', 'ü')} F{nr}"
@@ -253,6 +316,15 @@ for nr, us, alle in lies_flaechen(lies_profilstellen(auftrag["flz"]), auftrag["h
         if formen is None:
             zu_duenn.append({"name": name, "noetig": e["noetig"]})
             continue
+        ys = [p.y for form in formen.values() for p in (q.Point for q in form.Vertexes)]
+        if teile[0].winglet:
+            weg = Vector(0, y_aussen + ABSTAND_WINGLET - min(ys), 0)
+            matrix = FreeCAD.Matrix()
+            matrix.move(weg)
+            formen = {haelfte: form.transformed(matrix, copy=True) for haelfte, form in formen.items()}
+            e["bohrungen"] = [[(x, y + weg.y) for x, y in reihe] for reihe in e["bohrungen"]]
+            e["versatz"] = weg.y
+        y_aussen = max(y_aussen, *(q.Point.y for form in formen.values() for q in form.Vertexes))
         haelften = [koerper_anlegen(dok, form, f"{haelfte}_{art}_F{nr}", f"{haelfte} {name}")
                     for haelfte, form in formen.items()]
         if auftrag["einsatz"] and not teile[0].winglet:
