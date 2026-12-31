@@ -5,7 +5,12 @@ muss der Abstand innerhalb des Schnitts größer sein. Deshalb hat jeder Punkt s
 
 Läuft nur in FreeCAD, dessen Python numpy mitbringt.
 """
+import math
+
 import numpy as np
+
+MINDESTTIEFE = 5.0      # mm; schmalere Kernreste gelten als nicht mehr vorhanden
+MINDESTHOEHE = 0.3      # mm; ebenso Reste, die auch an ihrer dicksten Stelle dünner sind
 
 
 def _bei(xs_ys: list[tuple[float, float]], x: float) -> float:
@@ -16,11 +21,13 @@ def _bei(xs_ys: list[tuple[float, float]], x: float) -> float:
     return xs_ys[0][1] if x < xs_ys[0][0] else xs_ys[-1][1]
 
 
-def kernprofil(punkte: list, normalen: list, abstaende: list, laminat: float, mindestdicke: float) -> list | None:
+def kernprofil(punkte: list, normalen: list, abstaende: list, laminat: float, mindestdicke: float,
+               seitenpunkte: int) -> list | None:
     """Verkleinert ein Profil; alle Maße in mm in der Schnittebene.
 
     punkte: dicht liegend, von der Hinterkante oben über die Nase zur Hinterkante unten; normalen zeigen nach außen.
     Der Kern endet hinten dort, wo er dünner als mindestdicke würde. None = es bleibt kein Kern übrig.
+    Ergebnis wie beim Urmodell: je Seite seitenpunkte Abschnitte mit gleichen Anteilen der Tiefe, an den Enden dichter.
     """
     haut, a = np.array(punkte), np.array(abstaende)
     verschoben = haut - a[:, None] * np.array(normalen)
@@ -44,5 +51,13 @@ def kernprofil(punkte: list, normalen: list, abstaende: list, laminat: float, mi
             break
     else:
         return None
-    return ([(x, _bei(oben, x))] + [p for p in oben[::-1] if p[0] < x - 1e-3]
-            + [p for p in unten[1:] if p[0] < x - 1e-3] + [(x, _bei(unten, x))])
+    if x - anfang < MINDESTTIEFE:
+        return None
+    # Die Nase kann hier eine echte Spitze sein, deshalb gerade zwischen den dichten Punkten und kein Spline
+    lage = [anfang + (x - anfang) * (1 - math.cos(math.pi * i / seitenpunkte)) / 2 for i in range(seitenpunkte + 1)]
+    if max(_bei(oben, q) - _bei(unten, q) for q in lage) < MINDESTHOEHE:
+        return None
+    # Hinter der spitzen Nase beide Seiten minimal getrennt halten, sonst kreuzen sich ihre Splines
+    seite_unten = [(q, _bei(unten, q)) for q in lage]
+    seite_oben = [(q, max(_bei(oben, q), y + min(0.005 * i, 0.02))) for i, (q, y) in enumerate(seite_unten)]
+    return seite_oben[::-1] + seite_unten[1:]

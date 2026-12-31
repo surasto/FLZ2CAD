@@ -15,29 +15,37 @@ import Part
 from FreeCAD import Vector
 
 sys.path.insert(0, os.environ["FLZ2CAD_ORDNER"])
-from flz2cad.fc_flaechen import (SEITENPUNKTE, flaeche, gleiche_stuetzstellen, koerper_anlegen, lies_flaechen,
-                                 zu_koerpern)
+from flz2cad.fc_flaechen import (SEITENPUNKTE, flaeche, koerper_anlegen, lies_flaechen, zu_koerpern)
 from flz2cad.fc_gemeinsam import lies_auftrag, schreibe_ergebnis, schreibe_sichtbarkeit
 from flz2cad.flz import lies_profilstellen
 from flz2cad.kern import kernprofil
-from flz2cad.verlauf import Abschnitt
+from flz2cad.verlauf import Abschnitt, pchip
 
+MAX_ABSTAND = 2.0       # Vielfaches des Laminats: Grenze für den Abstand im Schnitt, wo die Haut ihn sehr flach schneidet
 KERNSCHRITT = 10.0      # größter Abstand der Schnitte (mm), an denen das Untermaß des Kerns gerechnet wird
 
 
-def koerper(teile: list, us: list) -> Part.Shape:
-    """Volumenkörper aus aufeinanderfolgenden Abschnitten."""
+def koerper(teile: list, us: list, spitze_nase: bool) -> Part.Shape:
+    """Volumenkörper aus aufeinanderfolgenden Abschnitten.
+
+    spitze_nase: Ober- und Unterseite als getrennte Splines. Beim Kern ist die Nase oft eine echte Spitze, an der ein
+    durchgehender Spline Schlaufen macht.
+    """
     nase = us[SEITENPUNKTE]
+    if spitze_nase:
+        bereiche = (slice(0, SEITENPUNKTE + 1), slice(SEITENPUNKTE, None))
+        flaechen = [tuple(flaeche(t, us, b) for b in bereiche) for t in teile]
+    else:
+        flaechen = [(f, f) for f in (flaeche(t, us) for t in teile)]
     seiten = []
-    flaechen = [flaeche(t, us) for t in teile]
-    for f in flaechen:
-        _, _, v0, v1 = f.bounds()
-        seiten += [f.toShape(us[0], nase, v0, v1), f.toShape(nase, us[-1], v0, v1),
-                   Part.makeRuledSurface(f.uIso(us[0]).toShape(), f.uIso(us[-1]).toShape())]     # Hinterkante
-    for f, v in ((flaechen[0], flaechen[0].bounds()[2]), (flaechen[-1], flaechen[-1].bounds()[3])):
-        k = f.vIso(v)
-        a, b = k.value(k.FirstParameter), k.value(k.LastParameter)
-        seiten.append(Part.Face(Part.Wire([k.toShape(us[0], nase), k.toShape(nase, us[-1]), Part.makeLine(b, a)])))
+    for oben, unten in flaechen:
+        _, _, v0, v1 = oben.bounds()
+        seiten += [oben.toShape(us[0], nase, v0, v1), unten.toShape(nase, us[-1], v0, v1),
+                   Part.makeRuledSurface(oben.uIso(us[0]).toShape(), unten.uIso(us[-1]).toShape())]    # Hinterkante
+    for (oben, unten), i in ((flaechen[0], 2), (flaechen[-1], 3)):
+        o, u = oben.vIso(oben.bounds()[i]), unten.vIso(unten.bounds()[i])
+        seiten.append(Part.Face(Part.Wire([o.toShape(us[0], nase), u.toShape(nase, us[-1]),
+                                           Part.makeLine(u.value(us[-1]), o.value(us[0]))])))
     huelle = Part.makeShell(seiten)
     huelle.sewShape()
     fest = Part.makeSolid(huelle)
@@ -46,17 +54,11 @@ def koerper(teile: list, us: list) -> Part.Shape:
     return fest
 
 
-def steigungen(s: list, werte: list) -> list:
-    """Ableitung aus je drei Nachbarwerten (Parabel). Für die dichten Kernschnitte genauer als PCHIP, das an jedem
-    Hoch- und Tiefpunkt abflacht; ein Überschwingen ist bei so kleinen Abständen kein Thema."""
-    h = [b - a for a, b in zip(s, s[1:])]
-    d = [(b - a) / w for a, b, w in zip(werte, werte[1:], h)]
-    innen = [(d[i - 1] * h[i] + d[i] * h[i - 1]) / (h[i - 1] + h[i]) for i in range(1, len(d))]
-    return [2 * d[0] - innen[0], *innen, 2 * d[-1] - innen[-1]]
+def kernabschnitte(teile: list, us: list, laminat: float, mindestdicke: float) -> list:
+    """Je Körper (Flügel, Winglet) die Abschnitte des Kerns und um wie viele mm er an beiden Enden kürzer ist.
 
-
-def kernabschnitte(teile: list, us: list, laminat: float, mindestdicke: float) -> tuple[list, set]:
-    """Abschnitte des Kerns zu denen des Urmodells und die Kennungen von Stellen, an denen kein Kern übrig bleibt.
+    Wo das Laminat beider Seiten den Flügel ausfüllt, meist an der Spitze, bleibt kein Kern übrig. Er endet dann
+    davor. Bleibt gar nichts übrig, ist die Liste der Abschnitte leer.
 
     Gerechnet wird nicht nur an den Profilstellen, sondern etwa jeden Zentimeter: Zwischen den Stellen krümmt und
     verwindet sich die Haut, der Spalt würde dort sonst zu eng.
@@ -78,35 +80,76 @@ def kernabschnitte(teile: list, us: list, laminat: float, mindestdicke: float) -
         for g, w in orte:
             anteile = [(n.dot(ex), n.dot(ey)) for n in (g.normal(u, w) for u in dicht)]    # in der Schnittebene
             # Knick: Die Fläche, die mehr Abstand verlangt, bestimmt
-            abstaende = [max(a, laminat / math.hypot(*n)) for a, n in zip(abstaende, anteile)]
+            abstaende = [max(a, laminat / max(math.hypot(*n), 1 / MAX_ABSTAND)) for a, n in zip(abstaende, anteile)]
             normalen = normalen or [(x / math.hypot(x, y), y / math.hypot(x, y)) for x, y in anteile]
         # Nach außen zeigt, was rechts vom Umlaufsinn liegt
         (x1, y1), (x2, y2), (nx, ny) = punkte[40], punkte[41], normalen[40]
         if nx * (y2 - y1) - ny * (x2 - x1) < 0:
             normalen = [(-a, -b) for a, b in normalen]
-        kern = kernprofil(punkte, normalen, abstaende, laminat, mindestdicke)
-        return kern and [tuple(null + ex * x + ey * y) for x, y in gleiche_stuetzstellen(kern)]
+        kern = kernprofil(punkte, normalen, abstaende, laminat, mindestdicke, SEITENPUNKTE)
+        return kern and [tuple(null + ex * x + ey * y) for x, y in kern]
 
-    ergebnis, zu_duenn, gemerkt = [], set(), {}
-    for t in teile:
-        weg, schnitte = [], []
-        for i, (a, b) in enumerate(zip(t.s, t.s[1:])):
-            anzahl = max(6, math.ceil((b - a) / KERNSCHRITT))
-            for k in range(anzahl + (i == len(t.s) - 2)):
-                v = a + (b - a) * k / anzahl
-                if v not in gemerkt:                    # gemeinsame Schnitte zweier Abschnitte nur einmal
-                    gemerkt[v] = kernschnitt([(g, v) for g, u in zip(flaechen, teile) if u.s[0] <= v <= u.s[-1]])
-                if gemerkt[v] is None:
-                    zu_duenn.add(t.kennungen[i + round(k / anzahl)])
-                weg.append(v)
-                schnitte.append(gemerkt[v])
-        richtungen = None
-        if t.richtungen and None not in schnitte:
-            # Glatt durch die dichten Schnitte: jede Koordinate jedes Punkts für sich
-            spalten = [[steigungen(weg, [s[j][k] for s in schnitte]) for k in range(3)] for j in range(len(us))]
-            richtungen = [[tuple(m[i] for m in sp) for sp in spalten] for i in range(len(weg))]
-        ergebnis.append(Abschnitt(t.winglet, t.kennungen, weg, schnitte, richtungen))
-    return ergebnis, zu_duenn
+    gemerkt = {}
+
+    def schnitt_bei(v: float) -> list | None:
+        if v not in gemerkt:                            # gemeinsame Schnitte zweier Abschnitte nur einmal rechnen
+            gemerkt[v] = kernschnitt([(g, v) for g, u in zip(flaechen, teile) if u.s[0] <= v <= u.s[-1]])
+        return gemerkt[v]
+
+    def grenze(gut: float, schlecht: float) -> float:
+        """Weg, bis zu dem noch ein Kern übrig bleibt, auf 0,05 mm genau."""
+        while abs(schlecht - gut) > 0.05:
+            mitte = (gut + schlecht) / 2
+            gut, schlecht = (mitte, schlecht) if schnitt_bei(mitte) else (gut, mitte)
+        return gut
+
+    ergebnis = []
+    for gruppe in zu_koerpern(teile):
+        wege = []                                       # je Abschnitt die Stellen, an denen gerechnet wird
+        for t in gruppe:
+            weg = [t.s[0]]
+            for a, b in zip(t.s, t.s[1:]):
+                anzahl = max(6, math.ceil((b - a) / KERNSCHRITT))
+                weg += [a + (b - a) * k / anzahl for k in range(1, anzahl)] + [b]
+            wege.append(weg)
+
+        # Längstes zusammenhängendes Stück mit Kern
+        alle_v = sorted({v for weg in wege for v in weg})
+        stuecke = [[]]
+        for v in alle_v:
+            if schnitt_bei(v):
+                stuecke[-1].append(v)
+            elif stuecke[-1]:
+                stuecke.append([])
+        stueck = max(stuecke, key=lambda q: q[-1] - q[0] if q else -1)
+        if len(stueck) < 2:
+            ergebnis.append(([], 0.0, 0.0))
+            continue
+        von, bis = stueck[0], stueck[-1]
+        dicht_v = []
+        if von > alle_v[0]:
+            von = grenze(von, alle_v[alle_v.index(von) - 1])
+            dicht_v += [von + KERNSCHRITT / 2 ** k for k in range(7)]
+        if bis < alle_v[-1]:
+            bis = grenze(bis, alle_v[alle_v.index(bis) + 1])
+            dicht_v += [bis - KERNSCHRITT / 2 ** k for k in range(7)]   # dort wird der Kern schnell schmaler
+
+        kern = []
+        for t, weg in zip(gruppe, wege):
+            a, b = max(von, t.s[0]), min(bis, t.s[-1])
+            if b - a < 0.05:
+                continue
+            punkte = sorted({v for v in weg + dicht_v if a < v < b})
+            weg = [a] + [v for v in punkte if v - a > 0.05 and b - v > 0.05] + [b]
+            schnitte = [schnitt_bei(v) for v in weg]
+            richtungen = None
+            if t.richtungen and len(weg) > 2:
+                # Glatt durch die dichten Schnitte: jede Koordinate jedes Punkts für sich
+                spalten = [[pchip(weg, [s[j][k] for s in schnitte]) for k in range(3)] for j in range(len(us))]
+                richtungen = [[tuple(m[i] for m in sp) for sp in spalten] for i in range(len(weg))]
+            kern.append(Abschnitt(t.winglet, t.kennungen, weg, schnitte, richtungen))
+        ergebnis.append((kern, von - alle_v[0], alle_v[-1] - bis))
+    return ergebnis
 
 
 def spitze_kuerzen(form, schnitt: list, davor: list, laminat: float):
@@ -125,26 +168,29 @@ auftrag = lies_auftrag()
 stellen = lies_profilstellen(auftrag["flz"])
 laminat = auftrag["laminat"]                            # 0 = Urmodell mit vollen Maßen
 dok = FreeCAD.newDocument("Kern" if laminat else "Urmodell")
-bericht, ausgelassen, gerade = [], [], []
+bericht, ausgelassen, gekuerzt, gerade = [], [], [], []
 for nr, us, alle in lies_flaechen(stellen, auftrag["hinterkante"], auftrag["verlauf"]):
     gerade += [t.kennungen for t in alle if t.eng]
-    zu_duenn = set()
-    if laminat:
-        alle, zu_duenn = kernabschnitte(alle, us, laminat, auftrag["mindestdicke"])
     bloecke = zu_koerpern(alle)
-    for teile in bloecke:
-        art = "Winglet" if teile[0].winglet else "Fluegel"
-        betroffen = sorted(zu_duenn & {k for t in teile for k in t.kennungen})
-        if betroffen:
-            ausgelassen.append({"name": f"{art.replace('ue', 'ü')} F{nr}", "stellen": betroffen})
+    if laminat:
+        kerne = kernabschnitte(alle, us, laminat, auftrag["mindestdicke"])
+    else:
+        kerne = [(teile, 0.0, 0.0) for teile in bloecke]
+    for original, (teile, anfang, ende) in zip(bloecke, kerne):
+        art = "Winglet" if original[0].winglet else "Fluegel"
+        kurz = f"{art.replace('ue', 'ü')} F{nr}"
+        if not teile:
+            ausgelassen.append(kurz)
             continue
-        form = koerper(teile, us)
-        if laminat and teile is bloecke[-1]:
-            form = spitze_kuerzen(form, teile[-1].punkte[-1], teile[-1].punkte[-2], laminat)
+        if anfang or ende:
+            gekuerzt.append({"name": kurz, "anfang": anfang, "ende": ende})
+        form = koerper(teile, us, bool(laminat))
+        if laminat and original is bloecke[-1]:
+            form = spitze_kuerzen(form, original[-1].punkte[-1], original[-1].punkte[-2], laminat)
             form = form.Solids[0] if len(form.Solids) == 1 else form
-        name = f"{art.replace('ue', 'ü')} F{nr} {teile[0].kennungen[0][-2:]}–{teile[-1].kennungen[-1][-2:]}"
+        name = f"{kurz} {original[0].kennungen[0][-2:]}–{original[-1].kennungen[-1][-2:]}"
         bericht.append(koerper_anlegen(dok, form, f"{art}_F{nr}", ("Kern " if laminat else "") + name))
 if bericht:
     dok.saveAs(auftrag["ziel"])
     schreibe_sichtbarkeit(auftrag["ziel"], dok.Objects)
-schreibe_ergebnis({"koerper": bericht, "ausgelassen": ausgelassen, "gerade": gerade})
+schreibe_ergebnis({"koerper": bericht, "ausgelassen": ausgelassen, "gekuerzt": gekuerzt, "gerade": gerade})

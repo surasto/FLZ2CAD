@@ -50,12 +50,12 @@ def gleiche_stuetzstellen(punkte: list) -> list:
                     [sauber[0][1], *oben[::-1], kurve.value(nase).y, *unten, sauber[-1][1]]))
 
 
-def flaeche(abschnitt, us: list) -> Part.BSplineSurface:
-    """B-Spline-Fläche eines Abschnitts: u läuft um das Profil, v zur Spitze."""
+def flaeche(abschnitt, us: list, bereich: slice = slice(None)) -> Part.BSplineSurface:
+    """B-Spline-Fläche eines Abschnitts: u läuft um das Profil, v zur Spitze. bereich: nur diese Profilpunkte."""
     def pole(punkte):
         """Kontrollpunkte des Splines durch die Punkte; bei gleichen Parametern us sind die Knoten immer gleich."""
         k = Part.BSplineCurve()
-        k.interpolate(Points=[Vector(*p) for p in punkte], Parameters=us)
+        k.interpolate(Points=[Vector(*p) for p in punkte[bereich]], Parameters=us[bereich])
         return k
 
     s, schnitte, richtungen = abschnitt.s, abschnitt.punkte, abschnitt.richtungen

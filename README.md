@@ -130,11 +130,14 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 
 - `--verlauf` und `--hinterkante` müssen dieselben sein wie beim Urmodell der Form, sonst passt der Kern nicht hinein.
 - Das Untermaß gilt senkrecht zur Oberfläche und wird etwa jeden Zentimeter neu gerechnet. Nahe scharfen Übergängen zum
-  Winglet kann der Spalt örtlich um einige Zehntel Millimeter kleiner ausfallen.
+  Winglet kann der Spalt örtlich deutlich kleiner ausfallen, im ungünstigsten Test um fast die Hälfte.
 - Hinten läuft der Kern dünn aus und endet einige Millimeter vor der Hinterkante, wo das Laminat beider Seiten den
   Flügel allein ausfüllt. Bricht die dünne Kante beim Fräsen aus, hilft eine größere `--kern-mindestdicke`.
 - An der freien Spitze ist der Kern um die Laminatdicke kürzer. An der Wurzel und am Übergang Flügel/Winglet nicht.
-- Ist ein Flügel oder Winglet irgendwo zu dünn für einen Kern, wird dieser Körper ausgelassen und das gemeldet.
+- Wo das Laminat beider Seiten den Flügel ausfüllt, meist an der Spitze, endet der Kern schon davor (genauer: wo er an
+  seiner dicksten Stelle unter 0,3 mm oder schmaler als 5 mm würde). Das Skript meldet, wie weit vor dem Ende das ist. Nur
+  wenn gar kein Kern übrig bleibt, wird der Körper ausgelassen.
+- Ist das Laminat dicker als der Nasenradius, hat der Kern vorn eine scharfe Kante statt einer Rundung.
 
 ## formhaelften_freecad.py – Negativ-Formhälften in FreeCAD
 

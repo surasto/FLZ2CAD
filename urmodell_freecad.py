@@ -64,9 +64,14 @@ def main() -> int:
         for kennungen in ergebnis["gerade"]:
             print(f"Hinweis: {kennungen[0]} bis {kennungen[-1]} bleibt gerade; die Fläche biegt sich dort enger, als das "
                   "Profil dick ist.", file=sys.stderr)
-        for a in ergebnis["ausgelassen"]:
-            print(f"Warnung: {a['name']} ausgelassen, zu dünn für einen Kern bei {', '.join(a['stellen'])} "
-                  f"({arg.kern:g} mm Laminat je Seite, Kern mindestens {arg.kern_mindestdicke:g} mm).", file=sys.stderr)
+        for k in ergebnis["gekuerzt"]:
+            for wo, mm in (("beginnt", k["anfang"]), ("endet", k["ende"])):
+                if mm >= 0.5:
+                    print(f"Hinweis: Kern {k['name']} {wo} {mm:.0f} mm {'nach dem inneren' if wo == 'beginnt' else 'vor dem äußeren'}"
+                          f" Ende; dort füllen 2 × {arg.kern:g} mm Laminat das Profil aus.", file=sys.stderr)
+        for name in ergebnis["ausgelassen"]:
+            print(f"Warnung: {name} ausgelassen, überall zu dünn für einen Kern bei {arg.kern:g} mm Laminat je Seite.",
+                  file=sys.stderr)
         if not ergebnis["koerper"]:
             raise ProjektFehler("Es bleibt kein Körper übrig, keine Datei geschrieben.")
     except ProjektFehler as fehler:
