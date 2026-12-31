@@ -103,7 +103,8 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 | `--verlauf trapez` | gerade Segmente wie in FLZ_Vortex, mit Kanten an den Profilstellen (Standard) |
 | `--verlauf spline` | glatter Verlauf durch alle Profilstellen |
 | `--hinterkante MM` | Mindestdicke der Hinterkante, keilförmig ab der Nase aufgedickt (Standard: 0,5) |
-| `--kern MM` | statt des Urmodells einen Kern (Solid Core) mit Untermaß bauen; MM = Laminatdicke je Seite |
+| `--kern` | statt des Urmodells einen Kern (Solid Core) mit Untermaß bauen, zusammen mit `--laminat` |
+| `--laminat MM` | Laminatdicke je Seite; um dieses Maß wird der Kern rundum kleiner |
 | `--kern-mindestdicke MM` | der Kern endet hinten, wo er dünner würde (Standard: 0,1, läuft also fast auf null aus) |
 | `--ueberschreiben`, `--projekt NAME`, `--aktualisieren` | wie bei `rippen_freecad.py` |
 
@@ -125,7 +126,7 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 ### Kern mit Untermaß (Solid Core)
 
 ```bash
-./urmodell_freecad.py /pfad/zu/Stella1.FLZ --verlauf spline --kern 0.5
+./urmodell_freecad.py /pfad/zu/Stella1.FLZ --verlauf spline --kern --laminat 0.5
 ```
 
 - `--verlauf` und `--hinterkante` müssen dieselben sein wie beim Urmodell der Form, sonst passt der Kern nicht hinein.
@@ -153,7 +154,8 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 | `--passbohrung MM` | Durchmesser der Passbohrungen (Standard: 5,1 für übliche 5-mm-Regalbodenträger; 0 = keine) |
 | `--bohrabstand MM` | größter Abstand der Passbohrungen längs (Standard: 200) |
 | `--wurzelueberstand MM` | Form gerade über die Flügelmitte hinaus verlängern, zum Besäumen des Laminats (Standard: 0) |
-| `--einsatz MM` | Einsatz für den Überstand als eigenen Körper bauen; MM = Laminatdicke je Seite, wie bei `--kern` |
+| `--einsatz` | Einsatz als eigenen Körper mit erzeugen, so lang wie der Überstand, zusammen mit `--laminat` |
+| `--laminat MM` | Laminatdicke je Seite; um dieses Maß wird der Einsatz rundum kleiner |
 | `--ueberschreiben`, `--projekt NAME`, `--aktualisieren` | wie bei `rippen_freecad.py` |
 
 - Je Flügel und Winglet entstehen eine Unter- und eine Oberschale als getrennte Körper, in geschlossener Lage.
@@ -171,7 +173,7 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 ### Wurzelüberstand und Einsatz
 
 ```bash
-./formhaelften_freecad.py /pfad/zu/Stella1.FLZ --verlauf spline --wurzelueberstand 20 --einsatz 0.5
+./formhaelften_freecad.py /pfad/zu/Stella1.FLZ --verlauf spline --wurzelueberstand 20 --einsatz --laminat 0.5
 ```
 
 - Im Überstand läuft das Wurzelprofil unverändert weiter, nach -y. Die Kante bei y = 0 ist die Flügelmitte, dort wird

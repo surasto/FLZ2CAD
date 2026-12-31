@@ -264,7 +264,7 @@ for nr, us, alle in lies_flaechen(lies_profilstellen(auftrag["flz"]), auftrag["h
             else:
                 haelften.append(koerper_anlegen(dok, form, f"Einsatz_{art}_F{nr}", f"Einsatz {name}"))
         bericht.append(e | {"name": name, "haelften": haelften})
-if bericht and not zu_duenn:
+if bericht and not zu_duenn and not ohne_einsatz:
     dok.saveAs(auftrag["ziel"])
     schreibe_sichtbarkeit(auftrag["ziel"], dok.Objects)
 schreibe_ergebnis({"formen": bericht, "zu_duenn": zu_duenn, "ohne_einsatz": ohne_einsatz})
