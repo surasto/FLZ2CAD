@@ -152,17 +152,34 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 | `--blockdicke MM` | Dicke des Rohblocks je Hälfte (Standard: so dick, dass mindestens 10 mm Boden bleiben) |
 | `--passbohrung MM` | Durchmesser der Passbohrungen (Standard: 5,1 für übliche 5-mm-Regalbodenträger; 0 = keine) |
 | `--bohrabstand MM` | größter Abstand der Passbohrungen längs (Standard: 200) |
+| `--wurzelueberstand MM` | Form gerade über die Flügelmitte hinaus verlängern, zum Besäumen des Laminats (Standard: 0) |
+| `--einsatz MM` | Einsatz für den Überstand als eigenen Körper bauen; MM = Laminatdicke je Seite, wie bei `--kern` |
 | `--ueberschreiben`, `--projekt NAME`, `--aktualisieren` | wie bei `rippen_freecad.py` |
 
 - Je Flügel und Winglet entstehen eine Unter- und eine Oberschale als getrennte Körper, in geschlossener Lage.
 - Getrennt wird an der Nasenkante und an der unteren Ecke der Hinterkante. Von dort läuft die Trennfläche waagerecht zum
   Rand; bei Verwindung oder V-Form ist sie deshalb nicht eben.
 - Entformt wird senkrecht. Winglets sind dafür flach gelegt und liegen nicht mehr an ihrer Stelle am Flügel.
+- Unmittelbar am Übergang zum Winglet kann die Form auf wenigen Millimetern einen Hinterschnitt haben (bei AresNEO und
+  Stella1 um 1 mm). Das Skript warnt und nennt die Stelle, bei Winglets gemessen ab dem Wingletfuß.
 - Die Spitze ist geschlossen. An der Wurzel und am Übergang Flügel/Winglet ist die Form offen und endet genau am Schnitt.
 - Nur die rechte Hälfte; für die linke die Schalen in FreeCAD an der xz-Ebene spiegeln.
 - Die Passbohrungen gehen senkrecht durch beide Schalen, in der Mitte des vorderen und hinteren Rands. Sie sind gleichmäßig
   verteilt, die äußeren sitzen einen halben Rand von den Blockenden entfernt.
 - Eine Harzrinne fehlt noch.
+
+### Wurzelüberstand und Einsatz
+
+```bash
+./formhaelften_freecad.py /pfad/zu/Stella1.FLZ --verlauf spline --wurzelueberstand 20 --einsatz 0.5
+```
+
+- Im Überstand läuft das Wurzelprofil unverändert weiter, nach -y. Die Kante bei y = 0 ist die Flügelmitte, dort wird
+  besäumt.
+- Der Einsatz füllt den Überstand aus, rundum um die Laminatdicke kleiner, und stößt bündig an den Kern mit demselben Untermaß.
+  In ihn kommen die Löcher für Steckungsrohr, Stifte und Kabel: Skizze auf eine ebene Stirnfläche, dann „Tasche“.
+- Einsatz, Kern und Urmodell haben dasselbe Koordinatensystem. Ein Loch an gleicher Stelle x/z fluchtet also.
+- Bei erneutem Erzeugen mit `--ueberschreiben` gehen eigene Bearbeitungen verloren (die alte Datei bleibt als `.FCBak`).
 
 ## Aufbau
 

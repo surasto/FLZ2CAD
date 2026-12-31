@@ -4,7 +4,10 @@
 Je Flügel und Winglet entstehen eine Unter- und eine Oberschale als getrennte Körper. Der Abdruck ist genau die Fläche des
 Urmodells aus urmodell_freecad.py bei gleichem --verlauf und gleicher --hinterkante.
 
-Beispiel:  ./formhaelften_freecad.py ~/Flugzeuge/Accio.FLZ --verlauf spline --rand 30
+Mit --wurzelueberstand läuft die Form über die Flügelmitte hinaus, --einsatz baut dazu den Klotz für Steckungsrohr und
+Stifte.
+
+Beispiel:  ./formhaelften_freecad.py ~/Flugzeuge/Accio.FLZ --verlauf spline --wurzelueberstand 20 --einsatz 0.5
 Ergebnis:  projekte/Accio/formhaelften_spline.FCStd
 """
 import argparse
@@ -45,6 +48,10 @@ def main() -> int:
                         help="Durchmesser der Passbohrungen (Standard: 5,1 für Regalbodenträger; 0 = keine)")
     parser.add_argument("--bohrabstand", type=positive_zahl, default=200.0, metavar="MM",
                         help="größter Abstand der Passbohrungen (Standard: 200)")
+    parser.add_argument("--wurzelueberstand", type=null_oder_positiv, default=0.0, metavar="MM",
+                        help="Form gerade über die Flügelmitte hinaus verlängern (Standard: 0)")
+    parser.add_argument("--einsatz", type=positive_zahl, default=0.0, metavar="MM",
+                        help="Einsatz für den Überstand als eigenen Körper bauen; MM = Dicke des Laminats auf jeder Seite")
     parser.add_argument("--projekt", metavar="NAME", help="Name des Projektordners (Standard: Name der .flz)")
     parser.add_argument("--aktualisieren", action="store_true",
                         help="geänderte .flz ins vorhandene Projekt übernehmen")
@@ -56,6 +63,8 @@ def main() -> int:
         if arg.passbohrung and arg.rand < arg.passbohrung + 2 * STEG:
             raise ProjektFehler(f"Für {arg.passbohrung:g} mm Passbohrungen muss der Rand mindestens "
                                 f"{arg.passbohrung + 2 * STEG:g} mm breit sein (--rand).")
+        if arg.einsatz and not arg.wurzelueberstand:
+            raise ProjektFehler("--einsatz braucht einen Überstand, den er ausfüllt (--wurzelueberstand).")
         projekt, flz = oeffne_projekt(arg.flz, arg.projekt, arg.aktualisieren)
         ziel = projekt / f"formhaelften_{arg.verlauf}.FCStd"
         if ziel.exists() and not arg.ueberschreiben:
@@ -68,7 +77,8 @@ def main() -> int:
         ergebnis = fuehre_aus(Path(__file__).resolve().parent / "flz2cad" / "fc_formhaelften.py",
                               {"flz": str(flz), "ziel": str(ziel), "verlauf": arg.verlauf, "rand": arg.rand,
                                "blockdicke": arg.blockdicke, "hinterkante": arg.hinterkante,
-                               "passbohrung": arg.passbohrung, "bohrabstand": arg.bohrabstand})
+                               "passbohrung": arg.passbohrung, "bohrabstand": arg.bohrabstand,
+                               "wurzelueberstand": arg.wurzelueberstand, "einsatz": arg.einsatz})
         if ergebnis["zu_duenn"]:
             raise ProjektFehler("Blockdicke zu klein, keine Datei geschrieben. " + ", ".join(
                 f"{z['name']} braucht mehr als {z['noetig']:.1f} mm" for z in ergebnis["zu_duenn"]) + ".")
@@ -76,6 +86,9 @@ def main() -> int:
         print(f"Fehler: {fehler}", file=sys.stderr)
         return 1
 
+    for name in ergebnis["ohne_einsatz"]:
+        print(f"Warnung: Kein Einsatz für {name}, die Wurzel ist zu dünn für {arg.einsatz:g} mm Laminat je Seite.",
+              file=sys.stderr)
     print(f"Formhälften ({arg.verlauf}): {ziel}")
     gut = True
     for f in ergebnis["formen"]:
@@ -87,9 +100,9 @@ def main() -> int:
         for h in f["haelften"]:
             gut &= h["gut"]
             print(f"    {h['name']}: {h['volumen']:.0f} cm³" + ("" if h["gut"] else "  FEHLERHAFT"))
-        if f["hinterschnitt"] > HINTERSCHNITT:
-            print(f"Warnung: {f['name']} hat bis zu {f['hinterschnitt']:.2f} mm Hinterschnitt an Nase oder Hinterkante.",
-                  file=sys.stderr)
+        if f["hinterschnitt"][0] > HINTERSCHNITT:
+            print(f"Warnung: {f['name']} hat bis zu {f['hinterschnitt'][0]:.2f} mm Hinterschnitt, am stärksten bei "
+                  f"y = {f['hinterschnitt'][1]:.0f} mm. Dort lässt sich die Form nicht senkrecht abheben.", file=sys.stderr)
     return 0 if gut else 1
 
 
