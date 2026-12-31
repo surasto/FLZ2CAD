@@ -158,6 +158,7 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 | `--harzrinne` | halbrunde Rinne für überschüssiges Harz rund um den Abdruck in die Unterschale schneiden |
 | `--rinnenabstand MM` | Abstand der Harzrinne vom Abdruck (Standard: 5) |
 | `--rinnenbreite MM` | Breite der Harzrinne; sie ist immer halb so tief (Standard: 4) |
+| `--formteilung MM` | Schalen in Flügellängsrichtung in Abschnitte dieser Länge teilen, mindestens 100 (Standard: ungeteilt) |
 | `--ueberschreiben`, `--projekt NAME`, `--aktualisieren` | wie bei `rippen_freecad.py` |
 
 - Je Flügel und Winglet entstehen eine Unter- und eine Oberschale als getrennte Körper, in geschlossener Lage.
@@ -190,6 +191,22 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 - Einsatz, Kern und Urmodell haben dasselbe Koordinatensystem. Ein Loch an gleicher Stelle x/z fluchtet also.
 - Bei erneutem Erzeugen mit `--ueberschreiben` gehen eigene Bearbeitungen verloren (die alte Datei bleibt als `.FCBak`).
 
+### Formteilung für den 3D-Druck
+
+```bash
+./formhaelften_freecad.py /pfad/zu/Stella1.FLZ --wurzelueberstand 20 --einsatz --harzrinne --formteilung 200
+```
+
+- Geschnitten wird quer zur Flügellängsrichtung, gezählt ab dem Blockende an der Wurzel. Jeder Abschnitt ist ein eigener
+  Körper, nummeriert von der Wurzel zur Spitze. Steht er zum Drucken auf der Schnittfläche, ist er höchstens so hoch wie
+  angegeben.
+- Die Fugen der Oberschale sind um eine halbe Länge gegen die der Unterschale versetzt, ihr erster Abschnitt ist also nur
+  halb so lang. Bliebe an der Spitze ein Rest unter 40 mm, teilen sich die letzten beiden Abschnitte ihre Strecke.
+- In jeder Fuge sitzen vorn und hinten Löcher für Stifte, 10,5 mm tief je Seite (20 mm lange Stifte), mit dem Durchmesser
+  der Passbohrungen. Mit `--passbohrung 0` entfallen sie.
+- Passbohrungen, die zu nah an einer Fuge lägen, rücken etwas zur Seite; ihr Abstand kann dadurch etwas größer werden als
+  `--bohrabstand`.
+
 ## Aufbau
 
 - `flz2cad/flz.py`: liest die `.flz`, liefert alle Profilstellen mit Lage (Formatbeschreibung im Kopf der Datei)
@@ -207,7 +224,7 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 - `flz2cad/fc_urmodell.py`: Arbeitsskript für Urmodell und Kern, läuft in FreeCAD
 - `flz2cad/fc_gemeinsam.py`: gemeinsame Teile der Arbeitsskripte
 - `urmodell_freecad.py`: Skript für Urmodell und Kern
-- `flz2cad/formrand.py`: Umriss der Formblöcke parallel zu Nasen- und Endleiste
+- `flz2cad/formrand.py`: Umriss der Formblöcke parallel zu Nasen- und Endleiste, Lage der Fugen
 - `flz2cad/fc_formhaelften.py`: Arbeitsskript für die Formhälften, läuft in FreeCAD
 - `formhaelften_freecad.py`: Skript für die Formhälften
 

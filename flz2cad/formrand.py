@@ -1,4 +1,4 @@
-"""Umriss der Formblöcke von oben: Kanten im gleichmäßigen Abstand zu Nasen- und Endleiste, ohne FreeCAD."""
+"""Umriss und Teilung der Formblöcke von oben: Kanten im gleichmäßigen Abstand zu Nasen- und Endleiste, ohne FreeCAD."""
 import math
 from bisect import bisect_right
 
@@ -41,6 +41,28 @@ def parallele(linie: Linie, abstand: float, seite: int, y: float) -> float:
     i, j = bisect_right(linie.y, y - abstand), bisect_right(linie.y, y + abstand)
     stellen += linie.y[i:j]
     return seite * max(seite * linie(s) + math.sqrt(max(0.0, abstand ** 2 - (s - y) ** 2)) for s in stellen)
+
+
+def teilstellen(anfang: float, ende: float, laenge: float, erste: float, kleinster: float) -> list:
+    """y der Schnitte, die einen Block in Abschnitte von laenge teilen; der erste Abschnitt ist erste lang.
+
+    Bliebe am Ende ein Rest unter kleinster übrig, teilen sich die letzten beiden Abschnitte ihre Strecke gleichmäßig.
+    """
+    if ende - anfang <= laenge + 1e-6:
+        return []
+    schnitte = [anfang + erste]
+    while ende - schnitte[-1] > laenge + 1e-6:
+        schnitte.append(schnitte[-1] + laenge)
+    if ende - schnitte[-1] < kleinster:
+        schnitte[-1] = ((schnitte[-2] if len(schnitte) > 1 else anfang) + ende) / 2
+    return schnitte
+
+
+def ausweichen(y: float, sperren: list, breite: float, anfang: float, ende: float) -> float:
+    """Nächstes y zwischen anfang und ende, das von allen Sperrstellen mindestens breite entfernt ist."""
+    frei = [w for w in [y, anfang, ende] + [s + v * breite for s in sperren for v in (-1, 1)]
+            if anfang <= w <= ende and all(abs(w - s) >= breite - 1e-6 for s in sperren)]
+    return min(frei, key=lambda w: abs(w - y)) if frei else y
 
 
 def kleinste_platte(punkte: list) -> tuple[float, float, float]:

@@ -18,6 +18,9 @@ unnötig großen Block brauchen. Die Winglet-Form liegt neben der Flügelform, a
 Die Harzrinne (wahlweise) läuft in der Unterschale rund um den Abdruck und nimmt überschüssiges Harz auf. An der Wurzel und
 am Übergang Flügel/Winglet ist sie offen. Der Querschnitt ist halbrund, die Tiefe also die halbe Breite, senkrecht ab der Trennfläche gemessen.
 
+Formteilung (wahlweise): Beide Schalen werden quer zur Spannweite in Abschnitte geteilt, die Fugen der Oberschale um eine
+halbe Länge versetzt. In den Schnittflächen sitzen vorn und hinten Löcher für Stifte. Passbohrungen weichen den Fugen aus.
+
 Passbohrungen gehen senkrecht durch beide Schalen, in der Mitte des vorderen und hinteren Rands.
 """
 import math
@@ -32,11 +35,14 @@ sys.path.insert(0, os.environ["FLZ2CAD_ORDNER"])
 from flz2cad.fc_flaechen import SEITENPUNKTE, flaeche, koerper_anlegen, lies_flaechen, zu_koerpern
 from flz2cad.fc_gemeinsam import lies_auftrag, schreibe_ergebnis, schreibe_sichtbarkeit
 from flz2cad.flz import lies_profilstellen
-from flz2cad.formrand import Linie, kleinste_platte, parallele
+from flz2cad.formrand import Linie, ausweichen, kleinste_platte, parallele, teilstellen
 from flz2cad.verlauf import Abschnitt
 
 ABSTAND_WINGLET = 50.0  # mm zwischen den Blöcken von Flügel und Winglet
 KNOTENABSTAND = 10.0    # mm; so fein folgen Blockrand und Harzrinne der Nasen- und Endleiste
+MINDESTABSCHNITT = 40.0 # mm; kürzere Reste teilt sich der letzte Abschnitt mit seinem Nachbarn
+STIFTTIEFE = 10.5       # mm je Abschnitt, für 20 mm lange Stifte in den Fugen
+STIFTSTEG = 2.0         # mm Material rund um ein Stiftloch
 MINDESTBODEN = 10.0     # mm Material über und unter dem Abdruck, wenn die Blockdicke nicht vorgegeben ist
 
 
@@ -221,8 +227,12 @@ def einsatz(f, us: list, laenge: float):
     return eben([k.toShape(us[0], nase), k.toShape(nase, ende), schluss]).extrude(Vector(0, -laenge, 0))
 
 
-def bohrpunkte(vorn: Linie, hinten: Linie, y_anfang: float, y_ende: float, rand: float, abstand: float) -> list:
-    """Mittelpunkte der Passbohrungen, je eine Reihe vorn und hinten: in Randmitte, höchstens abstand auseinander."""
+def bohrpunkte(vorn: Linie, hinten: Linie, y_anfang: float, y_ende: float, rand: float, abstand: float,
+               fugen: list, sperre: float) -> list:
+    """Mittelpunkte der Passbohrungen, je eine Reihe vorn und hinten: in Randmitte, höchstens abstand auseinander.
+
+    Bohrungen, die einer Fuge näher als sperre kämen, rücken zur Seite.
+    """
     y0, y1 = y_anfang + rand / 2, y_ende - rand / 2
     reihen = []
     for kante, nach_innen in ((vorn, 1), (hinten, -1)):
@@ -235,8 +245,25 @@ def bohrpunkte(vorn: Linie, hinten: Linie, y_anfang: float, y_ende: float, rand:
         anzahl = max(1, math.ceil(laenge[-1] / abstand - 1e-9))
         wo_y = Linie([(s, q[1]) for s, q in zip(laenge, weg)])
         reihen.append([(parallele(kante, rand / 2, nach_innen, y), y)
-                       for y in (wo_y(laenge[-1] * i / anzahl) for i in range(anzahl + 1))])
+                       for y in (ausweichen(wo_y(laenge[-1] * i / anzahl), fugen, sperre, y0, y1)
+                                 for i in range(anzahl + 1))])
     return reihen
+
+
+def teile_schale(form, schnitte: list, stifte: list) -> list:
+    """Schneidet eine Schale an den Stellen y in schnitte; stifte: (Fuge, Löcher als Zylinder quer durch die Fuge)."""
+    if not schnitte:
+        return [form]
+    weit = 20000
+    grenzen = [-weit, *schnitte, weit]
+    abschnitte = []
+    for i, (y0, y1) in enumerate(zip(grenzen, grenzen[1:])):
+        stueck = form.common(Part.makeBox(2 * weit, y1 - y0, 2 * weit, Vector(-weit, y0, -weit)))
+        loecher = [z for fuge, zylinder in stifte if fuge in (y0, y1) for z in zylinder]
+        if len(stueck.Solids) == 1:
+            stueck = stueck.Solids[0]
+        abschnitte.append(abziehen(stueck, loecher) if loecher else stueck)
+    return abschnitte
 
 
 def groesster_hinterschnitt(flaechen: list, us: list) -> tuple[float, float]:
@@ -259,7 +286,8 @@ def groesster_hinterschnitt(flaechen: list, us: list) -> tuple[float, float]:
 
 
 def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: float, bohrung: float,
-                 bohrabstand: float, ueberstand: float, rinne: list | None) -> dict:
+                 bohrabstand: float, ueberstand: float, rinne: list | None,
+                 teilung: float) -> dict:
     nase, ende = us[SEITENPUNKTE], us[-1]
     flaechen = [flaeche(t, us) for t in teile]
     # Dichte Messpunkte: je Schnitt die Punkte rund um das Profil
@@ -369,22 +397,54 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
         formen["Unterschale"] = abziehen(formen["Unterschale"],
                                          rinnenwerkzeug(leisten, trennlinie, spitze_y, ueberstand, *rinne))
 
+    # Fugen: gezählt ab dem Blockende an der Wurzel, in der Oberschale um einen halben Abschnitt versetzt
+    fugen = {}
+    for name, form, erste in zip(formen, formen.values(), (teilung, teilung / 2)):
+        ys = [v.Point.y for v in form.Vertexes]
+        fugen[name] = teilstellen(min(ys), max(ys), teilung, erste, MINDESTABSCHNITT) if teilung else []
+
     bohrungen = []
     if bohrung:
         # Schräge Stirnwände: Es zählt die Strecke, auf der beide Blöcke in ganzer Höhe vorhanden sind
         block_vorn, block_hinten = (Linie([(p.y, p.x) for k in kanten for p in k.discretize(100)], rand)
                                     for kanten in (vorn, hinten))
         bohrungen = bohrpunkte(block_vorn, block_hinten, max(p.y for q in alle_ecken for p in (q[0], q[1], q[4], q[5])),
-                               min(p.y for q in alle_ecken for p in (q[2], q[3], q[6], q[7])), rand, bohrabstand)
+                               min(p.y for q in alle_ecken for p in (q[2], q[3], q[6], q[7])), rand, bohrabstand,
+                               [y for f in fugen.values() for y in f], STIFTTIEFE + bohrung + STIFTSTEG)
         unterkante, hoehe = hoechster - dicke - 1, 2 * dicke + 2
         stifte = [Part.makeCylinder(bohrung / 2, hoehe, Vector(x, y, unterkante)) for reihe in bohrungen for x, y in reihe]
         for name, form in formen.items():
             formen[name] = abziehen(form, stifte)
 
+    ohne_stift = 0
+    for name, z in (("Unterschale", hoechster - dicke), ("Oberschale", tiefster + dicke)):
+        stifte = []
+        for y in fugen[name] if bohrung else []:
+            zylinder = []
+            for block, leiste, hoehe, nach_innen in (
+                    (block_vorn, nasenlinie, Linie([(p[SEITENPUNKTE].y, p[SEITENPUNKTE].z) for p in netz]), 1),
+                    (block_hinten, endkante, Linie([(p[-1].y, p[-1].z) for p in netz]), -1)):
+                x = parallele(block, rand / 2, nach_innen, y)
+                ende_y = (y - STIFTTIEFE, y, y + STIFTTIEFE)
+                # Platz bis zur Blockkante, zum Abdruck und zwischen Trennfläche (samt Rinne) und Außenseite
+                seitlich = min(min(abs(x - block(w)), abs(x - leiste(w))) for w in ende_y)
+                trennung_z = [hoehe(w) for w in ende_y]
+                innen = min(trennung_z) if z < min(trennung_z) else max(trennung_z)
+                if rinne and name == "Unterschale":
+                    innen -= rinne[1] / 2
+                if min(seitlich, abs(innen - z) / 2) < bohrung / 2 + STIFTSTEG:
+                    ohne_stift += 1
+                    continue
+                zylinder.append(Part.makeCylinder(bohrung / 2, 2 * STIFTTIEFE, Vector(x, y - STIFTTIEFE, (innen + z) / 2),
+                                                  Vector(0, 1, 0)))
+            stifte.append((y, zylinder))
+        formen[name] = teile_schale(formen[name], fugen[name], stifte)
+
     hinterschnitt = groesster_hinterschnitt(flaechen, us)
     umriss = [e for q in alle_ecken for e in q] + [p for k in vorn + hinten for p in k.discretize(20)]
     masse = kleinste_platte([(p.x, p.y) for p in umriss])
-    return ergebnis | {"formen": formen, "hinterschnitt": hinterschnitt, "masse": masse, "bohrungen": bohrungen}
+    return ergebnis | {"formen": formen, "hinterschnitt": hinterschnitt, "masse": masse, "bohrungen": bohrungen,
+                       "ohne_stift": ohne_stift}
 
 
 auftrag = lies_auftrag()
@@ -398,22 +458,30 @@ for nr, us, alle in lies_flaechen(lies_profilstellen(auftrag["flz"]), auftrag["h
         name = f"{art.replace('ue', 'ü')} F{nr}"
         e = formhaelften(flach_gelegt(teile) if teile[0].winglet else teile, us, teile is bloecke[-1], auftrag["rand"],
                          auftrag["blockdicke"], auftrag["passbohrung"], auftrag["bohrabstand"],
-                         0.0 if teile[0].winglet else auftrag["wurzelueberstand"], auftrag["harzrinne"])
+                         0.0 if teile[0].winglet else auftrag["wurzelueberstand"], auftrag["harzrinne"],
+                         auftrag["formteilung"])
         formen = e.pop("formen", None)
         if formen is None:
             zu_duenn.append({"name": name, "noetig": e["noetig"]})
             continue
-        ys = [p.y for form in formen.values() for p in (q.Point for q in form.Vertexes)]
+        ys = [p.y for abschnitte in formen.values() for form in abschnitte for p in (q.Point for q in form.Vertexes)]
         if teile[0].winglet:
             weg = Vector(0, y_aussen + ABSTAND_WINGLET - min(ys), 0)
             matrix = FreeCAD.Matrix()
             matrix.move(weg)
-            formen = {haelfte: form.transformed(matrix, copy=True) for haelfte, form in formen.items()}
+            formen = {haelfte: [form.transformed(matrix, copy=True) for form in abschnitte]
+                      for haelfte, abschnitte in formen.items()}
+            ys = [y + weg.y for y in ys]
             e["bohrungen"] = [[(x, y + weg.y) for x, y in reihe] for reihe in e["bohrungen"]]
             e["versatz"] = weg.y
-        y_aussen = max(y_aussen, *(q.Point.y for form in formen.values() for q in form.Vertexes))
-        haelften = [koerper_anlegen(dok, form, f"{haelfte}_{art}_F{nr}", f"{haelfte} {name}")
-                    for haelfte, form in formen.items()]
+        y_aussen = max(y_aussen, *ys)
+        haelften = []
+        for haelfte, abschnitte in formen.items():
+            for i, form in enumerate(abschnitte, 1):
+                kurz, lang = (f"_{i}", f" Teil {i}") if len(abschnitte) > 1 else ("", "")
+                y = [q.Point.y for q in form.Vertexes]
+                haelften.append(koerper_anlegen(dok, form, f"{haelfte}_{art}_F{nr}{kurz}", f"{haelfte} {name}{lang}")
+                                | {"laenge": max(y) - min(y) if lang else 0.0})
         if auftrag["einsatz"] and not teile[0].winglet:
             form = einsatz(flaeche(teile[0], us), us, auftrag["wurzelueberstand"])
             haelften.append(koerper_anlegen(dok, form, f"Einsatz_{art}_F{nr}", f"Einsatz {name}"))

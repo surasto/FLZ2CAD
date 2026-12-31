@@ -20,6 +20,7 @@ from flz2cad.freecad import fuehre_aus
 from flz2cad.projekt import ProjektFehler, oeffne_projekt
 
 HINTERSCHNITT = 0.05    # mm, darüber wird gewarnt
+MINDESTTEILUNG = 100.0  # mm
 STEG = 3.0              # mm Material, das zwischen Bohrung und Blockkante oder Abdruck mindestens bleiben muss
 
 
@@ -59,6 +60,8 @@ def main() -> int:
                         help="Abstand der Harzrinne vom Abdruck (Standard: 5)")
     parser.add_argument("--rinnenbreite", type=positive_zahl, metavar="MM",
                         help="Breite der halbrunden Harzrinne; sie ist halb so tief (Standard: 4)")
+    parser.add_argument("--formteilung", type=positive_zahl, default=0.0, metavar="MM",
+                        help="Schalen in Flügellängsrichtung in Abschnitte dieser Länge teilen, z. B. für den 3D-Druck")
     parser.add_argument("--projekt", metavar="NAME", help="Name des Projektordners (Standard: Name der .flz)")
     parser.add_argument("--aktualisieren", action="store_true",
                         help="geänderte .flz ins vorhandene Projekt übernehmen")
@@ -83,6 +86,9 @@ def main() -> int:
                                     f"{platz - STEG:.1f} mm sein, oder der Rand muss breiter werden (--rand).")
         elif any(masse):
             raise ProjektFehler("Maße der Harzrinne wirken nur zusammen mit --harzrinne.")
+        if arg.formteilung and arg.formteilung < MINDESTTEILUNG:
+            raise ProjektFehler(f"--formteilung muss mindestens {MINDESTTEILUNG:g} mm sein, sonst bleibt zwischen den Fugen "
+                                "kein Platz für die Passbohrungen.")
         projekt, flz = oeffne_projekt(arg.flz, arg.projekt, arg.aktualisieren)
         ziel = projekt / f"formhaelften_{arg.verlauf}.FCStd"
         if ziel.exists() and not arg.ueberschreiben:
@@ -97,7 +103,7 @@ def main() -> int:
                                "blockdicke": arg.blockdicke, "hinterkante": arg.hinterkante,
                                "passbohrung": arg.passbohrung, "bohrabstand": arg.bohrabstand,
                                "wurzelueberstand": arg.wurzelueberstand, "einsatz": arg.einsatz,
-                               "harzrinne": rinne})
+                               "harzrinne": rinne, "formteilung": arg.formteilung})
         if ergebnis["zu_duenn"]:
             raise ProjektFehler("Blockdicke zu klein, keine Datei geschrieben. " + ", ".join(
                 f"{z['name']} braucht mehr als {z['noetig']:.1f} mm" for z in ergebnis["zu_duenn"]) + ".")
@@ -115,12 +121,16 @@ def main() -> int:
               + (f", Form darin um {abs(f['masse'][2]):.0f}° gedreht" if abs(f["masse"][2]) >= 0.5 else "")
               + f", dünnster Boden {f['boden']:.1f} mm")
         if f["bohrungen"]:
-            abstaende = [math.dist(*reihe[:2]) for reihe in f["bohrungen"]]
-            print(f"    {sum(map(len, f['bohrungen']))} Passbohrungen, Durchmesser {arg.passbohrung:g} mm, Abstand vorn "
-                  f"{abstaende[0]:.0f} mm, hinten {abstaende[1]:.0f} mm")
+            abstaende = [max(map(math.dist, reihe, reihe[1:])) for reihe in f["bohrungen"]]
+            print(f"    {sum(map(len, f['bohrungen']))} Passbohrungen, Durchmesser {arg.passbohrung:g} mm, Abstand höchstens "
+                  f"{max(abstaende):.0f} mm")
         for h in f["haelften"]:
             gut &= h["gut"]
-            print(f"    {h['name']}: {h['volumen']:.0f} cm³" + ("" if h["gut"] else "  FEHLERHAFT"))
+            print(f"    {h['name']}: {h['volumen']:.0f} cm³"
+                  + (f", {h['laenge']:.0f} mm lang" if h.get("laenge") else "") + ("" if h["gut"] else "  FEHLERHAFT"))
+        if f["ohne_stift"]:
+            print(f"Hinweis: {f['name']} hat an {f['ohne_stift']} Stellen in den Fugen keinen Platz für ein Stiftloch.",
+                  file=sys.stderr)
         if f["hinterschnitt"][0] > HINTERSCHNITT:
             print(f"Warnung: {f['name']} hat bis zu {f['hinterschnitt'][0]:.2f} mm Hinterschnitt, am stärksten bei "
                   f"y = {f['hinterschnitt'][1]:.0f} mm. Dort lässt sich die Form nicht senkrecht abheben.", file=sys.stderr)
