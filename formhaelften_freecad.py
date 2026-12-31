@@ -53,6 +53,12 @@ def main() -> int:
                         help="Form gerade über die Flügelmitte hinaus verlängern (Standard: 0)")
     parser.add_argument("--einsatz", action="store_true",
                         help="Einsatz für den Überstand als eigenen Körper mit erzeugen, er füllt ihn genau aus")
+    parser.add_argument("--harzrinne", action="store_true",
+                        help="Rinne für überschüssiges Harz rund um den Abdruck in die Unterschale schneiden")
+    parser.add_argument("--rinnenabstand", type=positive_zahl, metavar="MM",
+                        help="Abstand der Harzrinne vom Abdruck (Standard: 5)")
+    parser.add_argument("--rinnenbreite", type=positive_zahl, metavar="MM", help="Breite der Harzrinne (Standard: 3)")
+    parser.add_argument("--rinnentiefe", type=positive_zahl, metavar="MM", help="Tiefe der Harzrinne (Standard: 2)")
     parser.add_argument("--projekt", metavar="NAME", help="Name des Projektordners (Standard: Name der .flz)")
     parser.add_argument("--aktualisieren", action="store_true",
                         help="geänderte .flz ins vorhandene Projekt übernehmen")
@@ -66,6 +72,17 @@ def main() -> int:
                                 f"{arg.passbohrung + 2 * STEG:g} mm breit sein (--rand).")
         if arg.einsatz and not arg.wurzelueberstand:
             raise ProjektFehler("--einsatz braucht einen Überstand, den er ausfüllt (--wurzelueberstand).")
+        rinne = None
+        masse = [arg.rinnenabstand, arg.rinnenbreite, arg.rinnentiefe]
+        if arg.harzrinne:
+            rinne = [wert or standard for wert, standard in zip(masse, (5.0, 3.0, 2.0))]
+            # Außen muss Material bleiben: bis zur Passbohrung in Randmitte, ohne Bohrung bis zur Blockkante
+            platz = (arg.rand - arg.passbohrung) / 2 if arg.passbohrung else arg.rand
+            if rinne[0] + rinne[1] + STEG > platz:
+                raise ProjektFehler(f"Harzrinne passt nicht in den Rand: Abstand und Breite dürfen zusammen höchstens "
+                                    f"{platz - STEG:.1f} mm sein, oder der Rand muss breiter werden (--rand).")
+        elif any(masse):
+            raise ProjektFehler("Maße der Harzrinne wirken nur zusammen mit --harzrinne.")
         projekt, flz = oeffne_projekt(arg.flz, arg.projekt, arg.aktualisieren)
         ziel = projekt / f"formhaelften_{arg.verlauf}.FCStd"
         if ziel.exists() and not arg.ueberschreiben:
@@ -79,7 +96,8 @@ def main() -> int:
                               {"flz": str(flz), "ziel": str(ziel), "verlauf": arg.verlauf, "rand": arg.rand,
                                "blockdicke": arg.blockdicke, "hinterkante": arg.hinterkante,
                                "passbohrung": arg.passbohrung, "bohrabstand": arg.bohrabstand,
-                               "wurzelueberstand": arg.wurzelueberstand, "einsatz": arg.einsatz})
+                               "wurzelueberstand": arg.wurzelueberstand, "einsatz": arg.einsatz,
+                               "harzrinne": rinne})
         if ergebnis["zu_duenn"]:
             raise ProjektFehler("Blockdicke zu klein, keine Datei geschrieben. " + ", ".join(
                 f"{z['name']} braucht mehr als {z['noetig']:.1f} mm" for z in ergebnis["zu_duenn"]) + ".")

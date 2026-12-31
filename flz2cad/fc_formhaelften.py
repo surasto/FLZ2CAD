@@ -15,6 +15,9 @@ ein Einsatz, der den Überstand genau ausfüllt.
 Vorder- und Hinterkante des Blocks folgen Nasen- und Endleiste im Abstand des Rands, damit gepfeilte Flügel keinen
 unnötig großen Block brauchen. Die Winglet-Form liegt neben der Flügelform, außerhalb der Spitze.
 
+Die Harzrinne (wahlweise) läuft in der Unterschale rund um den Abdruck und nimmt überschüssiges Harz auf. An der Wurzel und
+am Übergang Flügel/Winglet ist sie offen. Ihre Tiefe zählt senkrecht ab der Trennfläche.
+
 Passbohrungen gehen senkrecht durch beide Schalen, in der Mitte des vorderen und hinteren Rands.
 """
 import math
@@ -33,6 +36,7 @@ from flz2cad.formrand import Linie, kleinste_platte, parallele
 from flz2cad.verlauf import Abschnitt
 
 ABSTAND_WINGLET = 50.0  # mm zwischen den Blöcken von Flügel und Winglet
+KNOTENABSTAND = 10.0    # mm; so fein folgen Blockrand und Harzrinne der Nasen- und Endleiste
 MINDESTBODEN = 10.0     # mm Material über und unter dem Abdruck, wenn die Blockdicke nicht vorgegeben ist
 
 
@@ -50,6 +54,21 @@ def flach_gelegt(teile: list) -> list:
                       t.richtungen and [[drehe(r, (0, 0, 0)) for r in q] for q in t.richtungen], t.eng) for t in teile]
 
 
+def fein(kurve):
+    """Dieselbe Kurve mit so vielen Polen, dass eine daraus versetzte Kurve auch Knicken und Bögen genau folgt."""
+    k = kurve.copy()
+    if k.Degree < 3:
+        k.increaseDegree(3)
+    u0, u1 = k.FirstParameter, k.LastParameter
+    n = math.ceil(k.length() / KNOTENABSTAND)
+    vorhanden = k.getKnots()
+    for i in range(1, n):
+        u = u0 + (u1 - u0) * i / n
+        if min(abs(u - w) for w in vorhanden) > 0.2 * (u1 - u0) / n:
+            k.insertKnot(u, 1, 0.0)
+    return k
+
+
 def streifen(kurve, versetze):
     """Fläche von einer Kurve bis zu einer zweiten, deren Pole versetze(Pol) liefert, dazu die zweite als Kante."""
     pole = kurve.getPoles()
@@ -60,6 +79,51 @@ def streifen(kurve, versetze):
     f.buildFromPolesMultsKnots([rand, pole], [2, 2], kurve.getMultiplicities(), [0, breite], kurve.getKnots(),
                                False, False, 1, kurve.Degree)
     return f.toShape(), f.uIso(0).toShape()
+
+
+def rinnenwerkzeug(raender: list, trennlinie, spitze_y: float, start: float, abstand: float, breite: float,
+                   tiefe: float) -> list:
+    """Senkrechte Klötze, die zusammen den Verlauf der Harzrinne ausfüllen, zum Abziehen von der Unterschale.
+
+    raender: vorn und hinten je (Kurven entlang der Leiste von der Wurzel zur Spitze, ihre Linie x(y), Seite -1/+1).
+    trennlinie: Kurve an der freien Spitze, sonst None; spitze_y: äußerstes y des Flügels dort.
+    start: Strecke, um die die Rinne an der Wurzel gerade nach -y weiterläuft (Überstand).
+    """
+    klotz = lambda f: f.translated(Vector(0, 0, -tiefe)).extrude(Vector(0, 0, tiefe + 1))
+    innen, aussen, ueber = abstand, abstand + breite, tiefe + 1
+    werkzeuge, ecken = [], []
+    for kurven, leiste, seite in raender:
+        weiten = [Linie([(y, parallele(leiste, d, seite, y)) for y in leiste.y]) for d in (innen, aussen)]
+        versatz = lambda p, w: Vector(p.x + w(p.y) - leiste(p.y), p.y, p.z)
+        for k in kurven:
+            k = fein(k)
+            a, b = k.copy(), k.copy()
+            for i, p in enumerate(k.getPoles(), 1):
+                a.setPole(i, versatz(p, weiten[0]))
+                b.setPole(i, versatz(p, weiten[1]))
+            f = Part.BSplineSurface()
+            f.buildFromPolesMultsKnots([b.getPoles(), a.getPoles()], [2, 2], k.getMultiplicities(), [0, breite], k.getKnots(),
+                                       False, False, 1, k.Degree)
+            werkzeuge.append(klotz(f.toShape()))
+        # Gerade Stücke: an der Wurzel über das Blockende hinaus, an der Spitze bis um die Ecke oder über das Ende hinaus
+        for p, dy in ((kurven[0].value(kurven[0].FirstParameter), -start - ueber),
+                      (kurven[-1].value(kurven[-1].LastParameter), 0.0)):
+            if not dy:
+                dy = spitze_y + aussen - p.y if trennlinie else ueber
+                ecken.append((versatz(p, weiten[0]), p))
+            x1, x2 = (versatz(p, w).x for w in weiten)
+            q = [Vector(x1, p.y, p.z), Vector(x2, p.y, p.z), Vector(x2, p.y + dy, p.z), Vector(x1, p.y + dy, p.z)]
+            werkzeuge.append(klotz(eben(linie(*q, q[0]))))
+    if trennlinie:
+        y1, y2 = spitze_y + innen, spitze_y + aussen
+        quer = Vector(0, breite, 0)
+        for a, p in ecken:
+            werkzeuge.append(klotz(Part.makeLine(Vector(a.x, y1, p.z), Vector(p.x, y1, p.z)).extrude(quer)))
+        k = trennlinie.copy()
+        for i, p in enumerate(trennlinie.getPoles(), 1):
+            k.setPole(i, Vector(p.x, y1, p.z))
+        werkzeuge.append(klotz(k.toShape().extrude(quer)))
+    return werkzeuge
 
 
 def seitenwand(kanten: list, enden: list, steigung: tuple, z: float) -> tuple[list, list, list]:
@@ -114,6 +178,11 @@ def fest(seiten: list):
     return k
 
 
+def abziehen(form, werkzeuge: list):
+    ergebnis = form.cut(werkzeuge)
+    return ergebnis.Solids[0] if len(ergebnis.Solids) == 1 else ergebnis
+
+
 def einsatz(f, us: list, laenge: float):
     """Klotz mit genau dem Wurzelprofil der Fläche f, von der Flügelmitte bis zum Ende des Überstands."""
     k = f.vIso(f.bounds()[2])
@@ -160,7 +229,7 @@ def groesster_hinterschnitt(flaechen: list, us: list) -> tuple[float, float]:
 
 
 def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: float, bohrung: float,
-                 bohrabstand: float, ueberstand: float) -> dict:
+                 bohrabstand: float, ueberstand: float, rinne: list | None) -> dict:
     nase, ende = us[SEITENPUNKTE], us[-1]
     flaechen = [flaeche(t, us) for t in teile]
     # Dichte Messpunkte: je Schnitt die Punkte rund um das Profil
@@ -171,6 +240,7 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
         netz += [[f.value(u, v0 + (v1 - v0) * i / n) for u in us] for i in range(n + 1)]
     # Blockkanten von oben gesehen: parallel zu Nasen- und Endleiste
     nasenlinie = Linie([(p[SEITENPUNKTE].y, p[SEITENPUNKTE].x) for p in netz], rand)
+    endkante = Linie([(p[-1].y, p[-1].x) for p in netz])
     endlinie = Linie([(p[-1].y, max(p[0].x, p[-1].x)) for p in netz], rand)
     kante_vorn = Linie([(y, parallele(nasenlinie, rand, -1, y)) for y in nasenlinie.y], rand)
     kante_hinten = Linie([(y, parallele(endlinie, rand, 1, y)) for y in endlinie.y], rand)
@@ -182,14 +252,14 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
         oben += [f.toShape(us[0], nase, v0, v1),
                  Part.makeRuledSurface(f.uIso(us[0]).toShape(), f.uIso(ende).toShape())]     # Hinterkante
         unten.append(f.toShape(nase, ende, v0, v1))
-        for u, x, sammler in ((nase, kante_vorn, vorn), (ende, kante_hinten, hinten)):
-            seite, kante = streifen(f.uIso(u), lambda p: Vector(x(p.y), p.y, p.z))
+        for u, x, leiste, sammler in ((nase, kante_vorn, nasenlinie, vorn), (ende, kante_hinten, endkante, hinten)):
+            seite, kante = streifen(fein(f.uIso(u)), lambda p: Vector(p.x + x(p.y) - leiste(p.y), p.y, p.z))
             trennung.append(seite)
             sammler.append(kante)
     trennpunkte = [p[SEITENPUNKTE] for p in netz] + [p[-1] for p in netz]
 
     # Enden: je Ende die Eckpunkte am Blockrand, die Richtung der Blockkanten nach oben und die Kanten der Stirnwand
-    enden = []
+    enden, trennlinie, spitze_y = [], None, 0.0
     for f, v, frei in ((flaechen[0], flaechen[0].bounds()[2], False), (flaechen[-1], flaechen[-1].bounds()[3], freie_spitze)):
         k = f.vIso(v)
         n, h = k.value(nase), k.value(ende)
@@ -217,10 +287,13 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
             po, pu = k.value(us[SEITENPUNKTE - i]), k.value(us[SEITENPUNKTE + i])
             mitte.append(pu + (po - pu) * (0.5 * (1 - (i / SEITENPUNKTE) ** 8)))
         trennlinie = Part.BSplineCurve()
-        trennlinie.interpolate(Points=mitte, Parameters=[u - nase for u in us[SEITENPUNKTE:]])
+        # In Millimetern parametriert, sonst misslingen FreeCAD Schnitte mit dem Streifen davor (siehe streifen)
+        je_mm = (h - n).Length / (ende - nase)
+        trennlinie.interpolate(Points=mitte, Parameters=[(u - nase) * je_mm for u in us[SEITENPUNKTE:]])
         oben.append(eben([profil_oben, schluss, trennlinie.toShape()]))
         unten.append(eben([profil_unten, trennlinie.toShape()]))
-        y = max(p.y for p in netz[-1]) + rand
+        spitze_y = max(p.y for p in netz[-1])
+        y = spitze_y + rand
         seite, kante = streifen(trennlinie, lambda p: Vector(p.x, y, p.z))
         n2, h2, a2, b2 = Vector(n.x, y, n.z), Vector(h.x, y, h.z), Vector(a.x, y, n.z), Vector(b.x, y, h.z)
         trennung += [seite, eben(linie(n, a, a2, n2, n)), eben(linie(h, b, b2, h2, h))]
@@ -235,6 +308,8 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
     abdruck_unten = min(p.z for q in netz for p in q[SEITENPUNKTE:])
     abdruck_oben = max(p.z for q in netz for p in q[:SEITENPUNKTE + 1])
     noetig = max(hoechster - abdruck_unten, abdruck_oben - tiefster)
+    if rinne:
+        noetig = max(noetig, hoechster - tiefster + rinne[2])
     if not dicke:
         dicke = 5 * math.ceil((noetig + MINDESTBODEN) / 5)
     boden = dicke - noetig
@@ -259,6 +334,11 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
         waende += [eben(stirn[0] + linie(b1, a1)), eben(stirn[1] + linie(d1, c1))]
         formen[name] = fest(abdruck + trennung + waende)
 
+    if rinne:
+        leisten = [([f.uIso(u) for f in flaechen], l, s) for u, l, s in ((nase, nasenlinie, -1), (ende, endkante, 1))]
+        formen["Unterschale"] = abziehen(formen["Unterschale"],
+                                         rinnenwerkzeug(leisten, trennlinie, spitze_y, ueberstand, *rinne))
+
     bohrungen = []
     if bohrung:
         # Schräge Stirnwände: Es zählt die Strecke, auf der beide Blöcke in ganzer Höhe vorhanden sind
@@ -269,8 +349,7 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
         unterkante, hoehe = hoechster - dicke - 1, 2 * dicke + 2
         stifte = [Part.makeCylinder(bohrung / 2, hoehe, Vector(x, y, unterkante)) for reihe in bohrungen for x, y in reihe]
         for name, form in formen.items():
-            gebohrt = form.cut(stifte)
-            formen[name] = gebohrt.Solids[0] if len(gebohrt.Solids) == 1 else gebohrt
+            formen[name] = abziehen(form, stifte)
 
     hinterschnitt = groesster_hinterschnitt(flaechen, us)
     umriss = [e for q in alle_ecken for e in q] + [p for k in vorn + hinten for p in k.discretize(20)]
@@ -289,7 +368,7 @@ for nr, us, alle in lies_flaechen(lies_profilstellen(auftrag["flz"]), auftrag["h
         name = f"{art.replace('ue', 'ü')} F{nr}"
         e = formhaelften(flach_gelegt(teile) if teile[0].winglet else teile, us, teile is bloecke[-1], auftrag["rand"],
                          auftrag["blockdicke"], auftrag["passbohrung"], auftrag["bohrabstand"],
-                         0.0 if teile[0].winglet else auftrag["wurzelueberstand"])
+                         0.0 if teile[0].winglet else auftrag["wurzelueberstand"], auftrag["harzrinne"])
         formen = e.pop("formen", None)
         if formen is None:
             zu_duenn.append({"name": name, "noetig": e["noetig"]})

@@ -155,6 +155,8 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 | `--bohrabstand MM` | größter Abstand der Passbohrungen längs (Standard: 200) |
 | `--wurzelueberstand MM` | Form gerade über die Flügelmitte hinaus verlängern, Platz für den Einsatz (Standard: 0) |
 | `--einsatz` | Einsatz als eigenen Körper mit erzeugen; er füllt den Überstand genau aus |
+| `--harzrinne` | Rinne für überschüssiges Harz rund um den Abdruck in die Unterschale schneiden |
+| `--rinnenabstand`, `--rinnenbreite`, `--rinnentiefe MM` | Maße der Harzrinne (Standard: 5, 3 und 2) |
 | `--ueberschreiben`, `--projekt NAME`, `--aktualisieren` | wie bei `rippen_freecad.py` |
 
 - Je Flügel und Winglet entstehen eine Unter- und eine Oberschale als getrennte Körper, in geschlossener Lage.
@@ -170,7 +172,9 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 - Nur die rechte Hälfte; für die linke die Schalen in FreeCAD an der xz-Ebene spiegeln.
 - Die Passbohrungen gehen senkrecht durch beide Schalen, in der Mitte des vorderen und hinteren Rands. Sie sind entlang der
   Kante gleichmäßig verteilt, die äußeren sitzen einen halben Rand von den Blockenden entfernt.
-- Eine Harzrinne fehlt noch.
+- Die Harzrinne läuft nur in der Unterschale, zwischen Abdruck und Passbohrungen und um die Spitze herum. An der Wurzel (auch
+  durch den Überstand) und am Übergang Flügel/Winglet ist sie bis zum Blockende offen. Der Abstand ist waagerecht gemessen;
+  die Tiefe zählt senkrecht ab der Trennfläche.
 
 ### Wurzelüberstand und Einsatz
 
