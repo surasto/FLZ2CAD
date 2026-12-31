@@ -8,6 +8,8 @@ zum Blockrand und folgt dabei Verwindung und V-Form. Entformt wird in z-Richtung
 
 Enden: Die freie Spitze ist geschlossen, davor liegt der Rand. An der Wurzel und am Übergang Flügel/Winglet endet der
 Block genau am Schnitt, die Form ist dort offen.
+
+Passbohrungen gehen senkrecht durch beide Schalen, in der Mitte des vorderen und hinteren Rands.
 """
 import math
 import os
@@ -46,8 +48,10 @@ def streifen(kurve, achse: str, wert: float):
     rand = [Vector(p) for p in pole]
     for p in rand:
         setattr(p, achse, wert)
+    # Quer in Millimetern parametriert wie längs; mit 0 bis 1 misslingen FreeCAD Schnitte mit breiten Streifen
+    breite = max((p - q).Length for p, q in zip(rand, pole))
     f = Part.BSplineSurface()
-    f.buildFromPolesMultsKnots([rand, pole], [2, 2], kurve.getMultiplicities(), [0, 1], kurve.getKnots(),
+    f.buildFromPolesMultsKnots([rand, pole], [2, 2], kurve.getMultiplicities(), [0, breite], kurve.getKnots(),
                                False, False, 1, kurve.Degree)
     return f.toShape(), f.uIso(0).toShape()
 
@@ -69,7 +73,15 @@ def fest(seiten: list):
     return k
 
 
-def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: float) -> dict:
+def bohrpunkte(x_vorn: float, x_hinten: float, y_anfang: float, y_ende: float, rand: float, abstand: float) -> list:
+    """Mittelpunkte (x, y) der Passbohrungen: in Randmitte, gleichmäßig verteilt, höchstens abstand auseinander."""
+    y0, y1 = y_anfang + rand / 2, y_ende - rand / 2
+    anzahl = max(1, math.ceil((y1 - y0) / abstand - 1e-9))
+    return [(x, y0 + (y1 - y0) * i / anzahl) for x in (x_vorn + rand / 2, x_hinten - rand / 2) for i in range(anzahl + 1)]
+
+
+def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: float, bohrung: float,
+                 bohrabstand: float) -> dict:
     nase, ende = us[SEITENPUNKTE], us[-1]
     flaechen = [flaeche(t, us) for t in teile]
     # Dichte Messpunkte: je Schnitt die Punkte rund um das Profil
@@ -138,19 +150,31 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
     if boden <= 0:
         return ergebnis
 
-    formen = {}
+    formen, alle_ecken = {}, []
     for name, abdruck, z, nr in (("Unterschale", unten, hoechster - dicke, 4), ("Oberschale", oben, tiefster + dicke, 3)):
         (a, b, *_), (c, d, *_) = enden
         ecken = [p + e[2] * (z - p.z) for e in enden for p in e[:2]]            # a, b, c, d auf der Außenseite
         a1, b1, c1, d1 = ecken
+        alle_ecken.append([a, b, c, d, *ecken])
         waende = [eben(vorn + linie(a, a1, c1, c)), eben(hinten + linie(b, b1, d1, d)), eben(linie(a1, b1, d1, c1, a1)),
                   eben(enden[0][nr] + linie(b, b1, a1, a)), eben(enden[1][nr] + linie(d, d1, c1, c))]
         formen[name] = fest(abdruck + trennung + waende)
 
+    bohrungen = []
+    if bohrung:
+        # Schräge Stirnwände: Es zählt die Strecke, auf der beide Blöcke in ganzer Höhe vorhanden sind
+        bohrungen = bohrpunkte(x_vorn, x_hinten, max(p.y for q in alle_ecken for p in (q[0], q[1], q[4], q[5])),
+                               min(p.y for q in alle_ecken for p in (q[2], q[3], q[6], q[7])), rand, bohrabstand)
+        unterkante, hoehe = hoechster - dicke - 1, 2 * dicke + 2
+        stifte = [Part.makeCylinder(bohrung / 2, hoehe, Vector(x, y, unterkante)) for x, y in bohrungen]
+        for name, form in formen.items():
+            gebohrt = form.cut(stifte)
+            formen[name] = gebohrt.Solids[0] if len(gebohrt.Solids) == 1 else gebohrt
+
     # Hinterschnitt: So weit ragt das Profil vorn über die Nasenkante und hinten über die Trennkante hinaus
     hinterschnitt = max(max(p[SEITENPUNKTE].x - min(q.x for q in p), max(q.x for q in p) - p[-1].x) for p in netz)
     masse = (x_hinten - x_vorn, max(e.y for e in ecken) - min(e.y for e in ecken))
-    return ergebnis | {"formen": formen, "hinterschnitt": hinterschnitt, "masse": masse}
+    return ergebnis | {"formen": formen, "hinterschnitt": hinterschnitt, "masse": masse, "bohrungen": bohrungen}
 
 
 auftrag = lies_auftrag()
@@ -162,7 +186,7 @@ for nr, us, alle in lies_flaechen(lies_profilstellen(auftrag["flz"]), auftrag["h
         art = "Winglet" if teile[0].winglet else "Fluegel"
         name = f"{art.replace('ue', 'ü')} F{nr}"
         e = formhaelften(flach_gelegt(teile) if teile[0].winglet else teile, us, teile is bloecke[-1], auftrag["rand"],
-                         auftrag["blockdicke"])
+                         auftrag["blockdicke"], auftrag["passbohrung"], auftrag["bohrabstand"])
         formen = e.pop("formen", None)
         if formen is None:
             zu_duenn.append({"name": name, "noetig": e["noetig"]})

@@ -136,6 +136,8 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 | `--verlauf`, `--hinterkante` | wie beim Urmodell; gleiche Werte ergeben genau dessen Fläche |
 | `--rand MM` | Rand vor der Nase, hinter der Hinterkante und vor der Spitze (Standard: 30) |
 | `--blockdicke MM` | Dicke des Rohblocks je Hälfte (Standard: so dick, dass mindestens 10 mm Boden bleiben) |
+| `--passbohrung MM` | Durchmesser der Passbohrungen (Standard: 5,1 für übliche 5-mm-Regalbodenträger; 0 = keine) |
+| `--bohrabstand MM` | größter Abstand der Passbohrungen längs (Standard: 200) |
 | `--ueberschreiben`, `--projekt NAME`, `--aktualisieren` | wie bei `rippen_freecad.py` |
 
 - Je Flügel und Winglet entstehen eine Unter- und eine Oberschale als getrennte Körper, in geschlossener Lage.
@@ -144,7 +146,9 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 - Entformt wird senkrecht. Winglets sind dafür flach gelegt und liegen nicht mehr an ihrer Stelle am Flügel.
 - Die Spitze ist geschlossen. An der Wurzel und am Übergang Flügel/Winglet ist die Form offen und endet genau am Schnitt.
 - Nur die rechte Hälfte; für die linke die Schalen in FreeCAD an der xz-Ebene spiegeln.
-- Passstifte und Harzrinne fehlen noch.
+- Die Passbohrungen gehen senkrecht durch beide Schalen, in der Mitte des vorderen und hinteren Rands. Sie sind gleichmäßig
+  verteilt, die äußeren sitzen einen halben Rand von den Blockenden entfernt.
+- Eine Harzrinne fehlt noch.
 
 ## Aufbau
 

@@ -16,6 +16,7 @@ from flz2cad.freecad import fuehre_aus
 from flz2cad.projekt import ProjektFehler, oeffne_projekt
 
 HINTERSCHNITT = 0.05    # mm, darüber wird gewarnt
+STEG = 3.0              # mm Material, das zwischen Bohrung und Blockkante oder Abdruck mindestens bleiben muss
 
 
 def positive_zahl(text: str) -> float:
@@ -23,6 +24,10 @@ def positive_zahl(text: str) -> float:
     if not 0 < wert < 1000:
         raise argparse.ArgumentTypeError("muss größer als 0 sein")
     return wert
+
+
+def null_oder_positiv(text: str) -> float:
+    return 0.0 if float(text.replace(",", ".")) == 0 else positive_zahl(text)
 
 
 def main() -> int:
@@ -36,6 +41,10 @@ def main() -> int:
                         help="Dicke des Rohblocks je Formhälfte (Standard: so dick, dass mindestens 10 mm Boden bleiben)")
     parser.add_argument("--hinterkante", type=positive_zahl, default=0.5, metavar="MM",
                         help="Mindestdicke der Hinterkante, wie beim Urmodell (Standard: 0,5)")
+    parser.add_argument("--passbohrung", type=null_oder_positiv, default=5.1, metavar="MM",
+                        help="Durchmesser der Passbohrungen (Standard: 5,1 für Regalbodenträger; 0 = keine)")
+    parser.add_argument("--bohrabstand", type=positive_zahl, default=200.0, metavar="MM",
+                        help="größter Abstand der Passbohrungen (Standard: 200)")
     parser.add_argument("--projekt", metavar="NAME", help="Name des Projektordners (Standard: Name der .flz)")
     parser.add_argument("--aktualisieren", action="store_true",
                         help="geänderte .flz ins vorhandene Projekt übernehmen")
@@ -44,6 +53,9 @@ def main() -> int:
     arg = parser.parse_args()
 
     try:
+        if arg.passbohrung and arg.rand < arg.passbohrung + 2 * STEG:
+            raise ProjektFehler(f"Für {arg.passbohrung:g} mm Passbohrungen muss der Rand mindestens "
+                                f"{arg.passbohrung + 2 * STEG:g} mm breit sein (--rand).")
         projekt, flz = oeffne_projekt(arg.flz, arg.projekt, arg.aktualisieren)
         ziel = projekt / f"formhaelften_{arg.verlauf}.FCStd"
         if ziel.exists() and not arg.ueberschreiben:
@@ -55,7 +67,8 @@ def main() -> int:
             raise ProjektFehler("Keine brauchbaren Profildaten: " + (", ".join(unbrauchbar) or str(flz)))
         ergebnis = fuehre_aus(Path(__file__).resolve().parent / "flz2cad" / "fc_formhaelften.py",
                               {"flz": str(flz), "ziel": str(ziel), "verlauf": arg.verlauf, "rand": arg.rand,
-                               "blockdicke": arg.blockdicke, "hinterkante": arg.hinterkante})
+                               "blockdicke": arg.blockdicke, "hinterkante": arg.hinterkante,
+                               "passbohrung": arg.passbohrung, "bohrabstand": arg.bohrabstand})
         if ergebnis["zu_duenn"]:
             raise ProjektFehler("Blockdicke zu klein, keine Datei geschrieben. " + ", ".join(
                 f"{z['name']} braucht mehr als {z['noetig']:.1f} mm" for z in ergebnis["zu_duenn"]) + ".")
@@ -68,6 +81,9 @@ def main() -> int:
     for f in ergebnis["formen"]:
         print(f"  {f['name']}: Rohblock je Hälfte {f['masse'][0]:.0f} × {f['masse'][1]:.0f} × {f['dicke']:g} mm, "
               f"dünnster Boden {f['boden']:.1f} mm")
+        if f["bohrungen"]:
+            print(f"    {len(f['bohrungen'])} Passbohrungen, Durchmesser {arg.passbohrung:g} mm, Abstand längs "
+                  f"{f['bohrungen'][1][1] - f['bohrungen'][0][1]:.1f} mm")
         for h in f["haelften"]:
             gut &= h["gut"]
             print(f"    {h['name']}: {h['volumen']:.0f} cm³" + ("" if h["gut"] else "  FEHLERHAFT"))
