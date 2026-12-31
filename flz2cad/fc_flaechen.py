@@ -1,4 +1,4 @@
-"""Flächen des Urmodells, gemeinsam für fc_form.py und fc_formhaelften.py. Läuft in FreeCAD."""
+"""Flächen des Urmodells, gemeinsam für fc_urmodell.py und fc_formhaelften.py. Läuft in FreeCAD."""
 import math
 
 import Part

@@ -1,4 +1,4 @@
-"""Arbeitsskript, läuft in FreeCAD (nicht direkt aufrufen, siehe form_freecad.py).
+"""Arbeitsskript, läuft in FreeCAD (nicht direkt aufrufen, siehe urmodell_freecad.py).
 
 Baut das Urmodell oder den Kern mit Untermaß: je Tragfläche einen Volumenkörper für den Flügel und, falls vorhanden, einen für das Winglet.
 

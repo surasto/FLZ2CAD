@@ -1,8 +1,16 @@
 # FLZ2CAD
 
 Kommandozeilen-Skripte, die aus einer `.flz` von FLZ_Vortex CAD-Dateien erzeugen.
-Benötigt nur Python 3 (ab 3.10), keine weiteren Pakete. `rippen_freecad.py`, `form_freecad.py` und `formhaelften_freecad.py` brauchen zusätzlich FreeCAD (getestet mit
-1.1.1): gesucht wird in der Umgebungsvariable `FREECAD`, im `PATH` und als AppImage in `~/Applications`.
+
+| Skript | erzeugt |
+|---|---|
+| `profile_svg.py` | Profile, Grundriss und Winglet-Ansichten als SVG |
+| `rippen_freecad.py` | Rippen als bearbeitbare FreeCAD-Körper |
+| `urmodell_freecad.py` | Urmodell der Flügelhälfte, mit `--kern` den Solid Core mit Untermaß |
+| `formhaelften_freecad.py` | Negativ-Formhälften mit Passbohrungen |
+
+Benötigt nur Python 3 (ab 3.10), keine weiteren Pakete. Die Skripte mit `_freecad` im Namen brauchen zusätzlich FreeCAD
+(getestet mit 1.1.1): gesucht wird in der Umgebungsvariable `FREECAD`, im `PATH` und als AppImage in `~/Applications`.
 
 ## Projektordner
 
@@ -84,10 +92,10 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 - Der Umriss ist ein Spline durch die Punkte aus der `.flz`. Bei wenigen Punkten rundet er Ecken im Profil etwas ab.
 - Die Dicke lässt sich in FreeCAD in der Tabelle „Parameter“ für alle Rippen nachträglich ändern.
 
-## form_freecad.py – Urmodell als FreeCAD-Volumenkörper
+## urmodell_freecad.py – Urmodell und Kern als FreeCAD-Volumenkörper
 
 ```bash
-./form_freecad.py /pfad/zu/Stella1.FLZ --verlauf spline
+./urmodell_freecad.py /pfad/zu/Stella1.FLZ --verlauf spline
 ```
 
 | Option | Wirkung |
@@ -101,7 +109,8 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 
 - Flügel und Winglet (Segmente über 45° V-Form) sind getrennte Körper, die lückenlos aneinander passen.
 - Verwindung, V-Form und Einstellwinkel sind eingerechnet. Ruder sind nicht getrennt.
-- An der Nase liegt eine durchgehende Kante: Dort treffen Ober- und Unterseite zusammen, wo später die Form geteilt wird.
+- An der Nase liegt eine durchgehende Kante: Dort treffen Ober- und Unterseite zusammen, und dort trennt
+  `formhaelften_freecad.py` die Form.
 - Der Spline (PCHIP, Fritsch-Carlson) glättet Nasenlinie, Tiefe, Verwindung und Profilform. Er geht durch alle Stellen und
   schwingt dazwischen nicht über. Bei langen Segmenten weicht er sichtbar vom Trapez ab; mehr Stellen in FLZ_Vortex
   halten ihn näher an der gewünschten Form.
@@ -116,7 +125,7 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 ### Kern mit Untermaß (Solid Core)
 
 ```bash
-./form_freecad.py /pfad/zu/Stella1.FLZ --verlauf spline --kern 0.5
+./urmodell_freecad.py /pfad/zu/Stella1.FLZ --verlauf spline --kern 0.5
 ```
 
 - `--verlauf` und `--hinterkante` müssen dieselben sein wie beim Urmodell der Form, sonst passt der Kern nicht hinein.
@@ -164,8 +173,8 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 - `flz2cad/verlauf.py`: Verlauf zwischen den Profilen (Trapez oder Spline), Gehrung an V-Form-Knicken
 - `flz2cad/kern.py`: verkleinert ein Profil um die Laminatdicke
 - `flz2cad/fc_flaechen.py`: Flächen des Urmodells, gemeinsam für Urmodell, Kern und Formhälften
-- `flz2cad/fc_form.py`: Arbeitsskript für Urmodell und Kern, läuft in FreeCAD
+- `flz2cad/fc_urmodell.py`: Arbeitsskript für Urmodell und Kern, läuft in FreeCAD
 - `flz2cad/fc_gemeinsam.py`: gemeinsame Teile der Arbeitsskripte
-- `form_freecad.py`: Skript für das Urmodell
+- `urmodell_freecad.py`: Skript für Urmodell und Kern
 - `flz2cad/fc_formhaelften.py`: Arbeitsskript für die Formhälften, läuft in FreeCAD
 - `formhaelften_freecad.py`: Skript für die Formhälften

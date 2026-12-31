@@ -2,7 +2,7 @@
 """Baut aus einer .flz die Negativ-Formhälften der rechten Flügelhälfte in FreeCAD.
 
 Je Flügel und Winglet entstehen eine Unter- und eine Oberschale als getrennte Körper. Der Abdruck ist genau die Fläche des
-Urmodells aus form_freecad.py bei gleichem --verlauf und gleicher --hinterkante.
+Urmodells aus urmodell_freecad.py bei gleichem --verlauf und gleicher --hinterkante.
 
 Beispiel:  ./formhaelften_freecad.py ~/Flugzeuge/Accio.FLZ --verlauf spline --rand 30
 Ergebnis:  projekte/Accio/formhaelften_spline.FCStd

@@ -7,10 +7,10 @@ Profile. Verwindung, V-Form und Einstellwinkel sind eingerechnet. Flügel und Wi
 Mit --kern entsteht statt des Urmodells ein Kern (Solid Core), der rundum um die Laminatdicke kleiner ist und nach dem
 Fräsen in die belegte Form passt.
 
-Beispiel:  ./form_freecad.py ~/Flugzeuge/Stella.FLZ --verlauf spline
+Beispiel:  ./urmodell_freecad.py ~/Flugzeuge/Stella.FLZ --verlauf spline
 Ergebnis:  projekte/Stella/urmodell_spline.FCStd
 
-Beispiel:  ./form_freecad.py ~/Flugzeuge/Stella.FLZ --verlauf spline --kern 0.5
+Beispiel:  ./urmodell_freecad.py ~/Flugzeuge/Stella.FLZ --verlauf spline --kern 0.5
 Ergebnis:  projekte/Stella/kern_spline.FCStd
 """
 import argparse
@@ -57,7 +57,7 @@ def main() -> int:
         unbrauchbar = [st.kennung for st in stellen if len(st.punkte) < 5 or st.tiefe <= 0]
         if unbrauchbar or len(stellen) < 2:
             raise ProjektFehler("Keine brauchbaren Profildaten: " + (", ".join(unbrauchbar) or str(flz)))
-        ergebnis = fuehre_aus(Path(__file__).resolve().parent / "flz2cad" / "fc_form.py",
+        ergebnis = fuehre_aus(Path(__file__).resolve().parent / "flz2cad" / "fc_urmodell.py",
                               {"flz": str(flz), "ziel": str(ziel), "verlauf": arg.verlauf,
                                "hinterkante": arg.hinterkante, "laminat": arg.kern,
                                "mindestdicke": arg.kern_mindestdicke})
