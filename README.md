@@ -104,7 +104,7 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 | `--verlauf spline` | glatter Verlauf durch alle Profilstellen |
 | `--hinterkante MM` | Mindestdicke der Hinterkante, keilförmig ab der Nase aufgedickt (Standard: 0,5) |
 | `--kern MM` | statt des Urmodells einen Kern (Solid Core) mit Untermaß bauen; MM = Laminatdicke je Seite |
-| `--kern-mindestdicke MM` | der Kern endet hinten, wo er dünner würde (Standard: 1) |
+| `--kern-mindestdicke MM` | der Kern endet hinten, wo er dünner würde (Standard: 0,1, läuft also fast auf null aus) |
 | `--ueberschreiben`, `--projekt NAME`, `--aktualisieren` | wie bei `rippen_freecad.py` |
 
 - Flügel und Winglet (Segmente über 45° V-Form) sind getrennte Körper, die lückenlos aneinander passen.
@@ -131,6 +131,8 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 - `--verlauf` und `--hinterkante` müssen dieselben sein wie beim Urmodell der Form, sonst passt der Kern nicht hinein.
 - Das Untermaß gilt senkrecht zur Oberfläche und wird etwa jeden Zentimeter neu gerechnet. Nahe scharfen Übergängen zum
   Winglet kann der Spalt örtlich um einige Zehntel Millimeter kleiner ausfallen.
+- Hinten läuft der Kern dünn aus und endet einige Millimeter vor der Hinterkante, wo das Laminat beider Seiten den
+  Flügel allein ausfüllt. Bricht die dünne Kante beim Fräsen aus, hilft eine größere `--kern-mindestdicke`.
 - An der freien Spitze ist der Kern um die Laminatdicke kürzer. An der Wurzel und am Übergang Flügel/Winglet nicht.
 - Ist ein Flügel oder Winglet irgendwo zu dünn für einen Kern, wird dieser Körper ausgelassen und das gemeldet.
 

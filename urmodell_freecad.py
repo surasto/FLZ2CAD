@@ -38,8 +38,8 @@ def main() -> int:
                         help="Mindestdicke der Hinterkante (Standard: 0,5)")
     parser.add_argument("--kern", type=positive_zahl, default=0.0, metavar="MM",
                         help="Kern mit Untermaß bauen; MM = Dicke des Laminats auf jeder Seite")
-    parser.add_argument("--kern-mindestdicke", type=positive_zahl, default=1.0, metavar="MM",
-                        help="der Kern endet hinten, wo er dünner würde (Standard: 1)")
+    parser.add_argument("--kern-mindestdicke", type=positive_zahl, default=0.1, metavar="MM",
+                        help="der Kern endet hinten, wo er dünner würde (Standard: 0,1)")
     parser.add_argument("--projekt", metavar="NAME", help="Name des Projektordners (Standard: Name der .flz)")
     parser.add_argument("--aktualisieren", action="store_true",
                         help="geänderte .flz ins vorhandene Projekt übernehmen")
