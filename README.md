@@ -16,6 +16,7 @@ projekte/Stella1/winglet_abwicklung.svg    (nur bei schrägem Winglet)
 projekte/Stella1/profile_svg/…
 projekte/Stella1/rippen.FCStd
 projekte/Stella1/urmodell_trapez.FCStd, urmodell_spline.FCStd
+projekte/Stella1/kern_trapez.FCStd, kern_spline.FCStd    (nur mit --kern)
 ```
 
 `projekte/` ist nicht im Git (`.gitignore`), weil sich alles aus der `.flz` neu erzeugen lässt.
@@ -93,6 +94,8 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 | `--verlauf trapez` | gerade Segmente wie in FLZ_Vortex, mit Kanten an den Profilstellen (Standard) |
 | `--verlauf spline` | glatter Verlauf durch alle Profilstellen |
 | `--hinterkante MM` | Mindestdicke der Hinterkante, keilförmig ab der Nase aufgedickt (Standard: 0,5) |
+| `--kern MM` | statt des Urmodells einen Kern (Solid Core) mit Untermaß bauen; MM = Laminatdicke je Seite |
+| `--kern-mindestdicke MM` | der Kern endet hinten, wo er dünner würde (Standard: 1) |
 | `--ueberschreiben`, `--projekt NAME`, `--aktualisieren` | wie bei `rippen_freecad.py` |
 
 - Flügel und Winglet (Segmente über 45° V-Form) sind getrennte Körper, die lückenlos aneinander passen.
@@ -102,10 +105,24 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
   schwingt dazwischen nicht über. Bei langen Segmenten weicht er sichtbar vom Trapez ab; mehr Stellen in FLZ_Vortex
   halten ihn näher an der gewünschten Form.
 - Ändert sich die V-Form an einer Stelle um mehr als 45° (Winglet direkt am Flügel), bleibt dort auch beim Spline ein Knick.
+- Biegt sich die Fläche enger, als das Profil dick ist, bleibt das Segment auch beim Spline gerade, sonst würde sie sich
+  falten (AresNEO kurz vor dem Winglet). Das Skript meldet solche Stellen.
 - An V-Form-Knicken liegt der Schnitt auf Gehrung. In den Nachbarsegmenten weicht die Fläche dadurch um einige Zehntel
   Millimeter von den FLZ-Trapezen ab.
 - Das Skript gibt das Volumen aus einem Dreiecksnetz an. Die Volumenanzeige von FreeCAD liegt bei diesen Flächen um
   einige Prozent daneben.
+
+### Kern mit Untermaß (Solid Core)
+
+```bash
+./form_freecad.py /pfad/zu/Stella1.FLZ --verlauf spline --kern 0.5
+```
+
+- `--verlauf` und `--hinterkante` müssen dieselben sein wie beim Urmodell der Form, sonst passt der Kern nicht hinein.
+- Das Untermaß gilt senkrecht zur Oberfläche und wird etwa jeden Zentimeter neu gerechnet. Nahe scharfen Übergängen zum
+  Winglet kann der Spalt örtlich um einige Zehntel Millimeter kleiner ausfallen.
+- An der freien Spitze ist der Kern um die Laminatdicke kürzer. An der Wurzel und am Übergang Flügel/Winglet nicht.
+- Ist ein Flügel oder Winglet irgendwo zu dünn für einen Kern, wird dieser Körper ausgelassen und das gemeldet.
 
 ## Aufbau
 
@@ -119,6 +136,7 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 - `flz2cad/fc_rippen.py`: Arbeitsskript, das in FreeCAD läuft
 - `rippen_freecad.py`: Skript für das Rippenmodell
 - `flz2cad/verlauf.py`: Verlauf zwischen den Profilen (Trapez oder Spline), Gehrung an V-Form-Knicken
-- `flz2cad/fc_form.py`: Arbeitsskript für das Urmodell, läuft in FreeCAD
+- `flz2cad/kern.py`: verkleinert ein Profil um die Laminatdicke
+- `flz2cad/fc_form.py`: Arbeitsskript für Urmodell und Kern, läuft in FreeCAD
 - `flz2cad/fc_gemeinsam.py`: gemeinsame Teile der Arbeitsskripte
 - `form_freecad.py`: Skript für das Urmodell
