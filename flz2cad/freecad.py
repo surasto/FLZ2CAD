@@ -36,7 +36,8 @@ def fuehre_aus(skript: Path, auftrag: dict) -> dict:
     with tempfile.TemporaryDirectory(prefix="flz2cad_") as ordner:
         eingabe, ausgabe = Path(ordner) / "auftrag.json", Path(ordner) / "ergebnis.json"
         eingabe.write_text(json.dumps(auftrag), encoding="utf-8")
-        umgebung = os.environ | {"FLZ2CAD_AUFTRAG": str(eingabe), "FLZ2CAD_ERGEBNIS": str(ausgabe)}
+        umgebung = os.environ | {"FLZ2CAD_AUFTRAG": str(eingabe), "FLZ2CAD_ERGEBNIS": str(ausgabe),
+                                 "FLZ2CAD_ORDNER": str(Path(__file__).resolve().parent.parent)}
         try:
             lauf = subprocess.run([*finde_freecad(), str(skript)], env=umgebung, stdin=subprocess.DEVNULL,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",

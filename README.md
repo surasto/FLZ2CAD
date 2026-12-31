@@ -1,7 +1,7 @@
 # FLZ2CAD
 
 Kommandozeilen-Skripte, die aus einer `.flz` von FLZ_Vortex CAD-Dateien erzeugen.
-Benötigt nur Python 3 (ab 3.10), keine weiteren Pakete. `rippen_freecad.py` braucht zusätzlich FreeCAD (getestet mit
+Benötigt nur Python 3 (ab 3.10), keine weiteren Pakete. `rippen_freecad.py` und `form_freecad.py` brauchen zusätzlich FreeCAD (getestet mit
 1.1.1): gesucht wird in der Umgebungsvariable `FREECAD`, im `PATH` und als AppImage in `~/Applications`.
 
 ## Projektordner
@@ -15,6 +15,7 @@ projekte/Stella1/winglet.svg
 projekte/Stella1/winglet_abwicklung.svg    (nur bei schrägem Winglet)
 projekte/Stella1/profile_svg/…
 projekte/Stella1/rippen.FCStd
+projekte/Stella1/urmodell_trapez.FCStd, urmodell_spline.FCStd
 ```
 
 `projekte/` ist nicht im Git (`.gitignore`), weil sich alles aus der `.flz` neu erzeugen lässt.
@@ -81,6 +82,31 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 - Der Umriss ist ein Spline durch die Punkte aus der `.flz`. Bei wenigen Punkten rundet er Ecken im Profil etwas ab.
 - Die Dicke lässt sich in FreeCAD in der Tabelle „Parameter“ für alle Rippen nachträglich ändern.
 
+## form_freecad.py – Urmodell als FreeCAD-Volumenkörper
+
+```bash
+./form_freecad.py /pfad/zu/Stella1.FLZ --verlauf spline
+```
+
+| Option | Wirkung |
+|---|---|
+| `--verlauf trapez` | gerade Segmente wie in FLZ_Vortex, mit Kanten an den Profilstellen (Standard) |
+| `--verlauf spline` | glatter Verlauf durch alle Profilstellen |
+| `--hinterkante MM` | Mindestdicke der Hinterkante, keilförmig ab der Nase aufgedickt (Standard: 0,5) |
+| `--ueberschreiben`, `--projekt NAME`, `--aktualisieren` | wie bei `rippen_freecad.py` |
+
+- Flügel und Winglet (Segmente über 45° V-Form) sind getrennte Körper, die lückenlos aneinander passen.
+- Verwindung, V-Form und Einstellwinkel sind eingerechnet. Ruder sind nicht getrennt.
+- An der Nase liegt eine durchgehende Kante: Dort treffen Ober- und Unterseite zusammen, wo später die Form geteilt wird.
+- Der Spline (PCHIP, Fritsch-Carlson) glättet Nasenlinie, Tiefe, Verwindung und Profilform. Er geht durch alle Stellen und
+  schwingt dazwischen nicht über. Bei langen Segmenten weicht er sichtbar vom Trapez ab; mehr Stellen in FLZ_Vortex
+  halten ihn näher an der gewünschten Form.
+- Ändert sich die V-Form an einer Stelle um mehr als 45° (Winglet direkt am Flügel), bleibt dort auch beim Spline ein Knick.
+- An V-Form-Knicken liegt der Schnitt auf Gehrung. In den Nachbarsegmenten weicht die Fläche dadurch um einige Zehntel
+  Millimeter von den FLZ-Trapezen ab.
+- Das Skript gibt das Volumen aus einem Dreiecksnetz an. Die Volumenanzeige von FreeCAD liegt bei diesen Flächen um
+  einige Prozent daneben.
+
 ## Aufbau
 
 - `flz2cad/flz.py`: liest die `.flz`, liefert alle Profilstellen mit Lage (Formatbeschreibung im Kopf der Datei)
@@ -92,3 +118,7 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 - `flz2cad/freecad.py`: findet und startet FreeCAD ohne Oberfläche
 - `flz2cad/fc_rippen.py`: Arbeitsskript, das in FreeCAD läuft
 - `rippen_freecad.py`: Skript für das Rippenmodell
+- `flz2cad/verlauf.py`: Verlauf zwischen den Profilen (Trapez oder Spline), Gehrung an V-Form-Knicken
+- `flz2cad/fc_form.py`: Arbeitsskript für das Urmodell, läuft in FreeCAD
+- `flz2cad/fc_gemeinsam.py`: gemeinsame Teile der Arbeitsskripte
+- `form_freecad.py`: Skript für das Urmodell

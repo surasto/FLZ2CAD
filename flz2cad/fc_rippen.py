@@ -5,33 +5,18 @@ Körper selbst steht an der richtigen Stelle im Flügel; sein Ursprung ist die P
 Eigene Skizzen für Bohrungen oder Holme legt man deshalb einfach auf die XY-Ebene des Körpers. Die Dicke steht in der
 Tabelle „Parameter“ und lässt sich dort nachträglich für alle Rippen ändern.
 """
-import json
 import os
-import zipfile
-from xml.sax.saxutils import quoteattr
+import sys
 
 import FreeCAD
 import Part
 import Sketcher
 from FreeCAD import Vector
 
+sys.path.insert(0, os.environ["FLZ2CAD_ORDNER"])
+from flz2cad.fc_gemeinsam import lies_auftrag, schreibe_ergebnis, schreibe_sichtbarkeit
 
-def schreibe_sichtbarkeit(datei: str, objekte: list) -> None:
-    """Ergänzt GuiDocument.xml. Ohne Oberfläche speichert FreeCAD diese Datei nicht und blendet beim Öffnen dann alle
-    Objekte aus. Eine .FCStd ist eine Zip-Datei; hier genügt je Objekt die Angabe, ob es sichtbar ist."""
-    zeilen = ['<?xml version="1.0" encoding="utf-8"?>', '<Document SchemaVersion="1">',
-              f'<ViewProviderData Count="{len(objekte)}">']
-    for o in objekte:
-        zeilen.append(f'<ViewProvider name={quoteattr(o.Name)} expanded="0"><Properties Count="1" TransientCount="0">'
-                      '<Property name="Visibility" type="App::PropertyBool">'
-                      f'<Bool value="{"true" if o.Visibility else "false"}"/></Property></Properties></ViewProvider>')
-    zeilen += ["</ViewProviderData>", "</Document>"]
-    with zipfile.ZipFile(datei, "a", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("GuiDocument.xml", "\n".join(zeilen))
-
-
-with open(os.environ["FLZ2CAD_AUFTRAG"], encoding="utf-8") as f:
-    auftrag = json.load(f)
+auftrag = lies_auftrag()
 
 dok = FreeCAD.newDocument("Rippen")
 tabelle = dok.addObject("Spreadsheet::Sheet", "Parameter")
@@ -80,6 +65,4 @@ dok.recompute()
 fehlerhaft = [r.Label for r in koerper if r.Shape.isNull() or not r.Shape.isValid() or len(r.Shape.Solids) != 1]
 dok.saveAs(auftrag["ziel"])
 schreibe_sichtbarkeit(auftrag["ziel"], dok.Objects)
-
-with open(os.environ["FLZ2CAD_ERGEBNIS"], "w", encoding="utf-8") as f:
-    json.dump({"rippen": len(koerper), "fehlerhaft": fehlerhaft}, f)
+schreibe_ergebnis({"rippen": len(koerper), "fehlerhaft": fehlerhaft})
