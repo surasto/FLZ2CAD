@@ -16,7 +16,7 @@ Vorder- und Hinterkante des Blocks folgen Nasen- und Endleiste im Abstand des Ra
 unnötig großen Block brauchen. Die Winglet-Form liegt neben der Flügelform, außerhalb der Spitze.
 
 Die Harzrinne (wahlweise) läuft in der Unterschale rund um den Abdruck und nimmt überschüssiges Harz auf. An der Wurzel und
-am Übergang Flügel/Winglet ist sie offen. Ihre Tiefe zählt senkrecht ab der Trennfläche.
+am Übergang Flügel/Winglet ist sie offen. Der Querschnitt ist halbrund, die Tiefe also die halbe Breite, senkrecht ab der Trennfläche gemessen.
 
 Passbohrungen gehen senkrecht durch beide Schalen, in der Mitte des vorderen und hinteren Rands.
 """
@@ -81,48 +81,78 @@ def streifen(kurve, versetze):
     return f.toShape(), f.uIso(0).toShape()
 
 
-def rinnenwerkzeug(raender: list, trennlinie, spitze_y: float, start: float, abstand: float, breite: float,
-                   tiefe: float) -> list:
-    """Senkrechte Klötze, die zusammen den Verlauf der Harzrinne ausfüllen, zum Abziehen von der Unterschale.
+def gerade(a, b):
+    """Strecke als B-Spline."""
+    k = Part.BSplineCurve()
+    k.buildFromPolesMultsKnots([a, b], [2, 2], [0, (b - a).Length], False, 1)
+    return k
+
+
+def rinnenstueck(innen, aussen, r: float):
+    """Stück der Harzrinne als Volumenkörper: unten halbrund, oben mit geraden Wänden 1 mm über die Trennfläche hinaus.
+
+    innen, aussen: die beiden Ränder der Rinne, gleich aufgebaute Kurven; die Knoten zählen vom inneren. r: Radius, also Tiefe.
+    """
+    w = math.sqrt(0.5)
+    # Querschnitt: Lage zwischen den Rändern (0 bis 1), Höhe, Gewicht. Zwei Viertelkreise zwischen zwei geraden Wänden
+    quer = [(0, 1, 1), (0, 0.5, 1), (0, 0, 1), (0, -r, w), (0.5, -r, 1), (1, -r, w), (1, 0, 1), (1, 0.5, 1), (1, 1, 1)]
+    bogen = 2 * w * r       # so gehen Wand und Bogen ohne Sprung in der Ableitung ineinander über
+    f = Part.BSplineSurface()
+    f.buildFromPolesMultsKnots(
+        [[p + (q - p) * s + Vector(0, 0, h) for p, q in zip(innen.getPoles(), aussen.getPoles())] for s, h, _ in quer],
+        [3, 2, 2, 2, 3], innen.getMultiplicities(), [0, 1, 1 + bogen, 1 + 2 * bogen, 2 + 2 * bogen], innen.getKnots(),
+        False, False, 2, innen.Degree, [[g] * innen.NbPoles for _, _, g in quer])
+    deckel = Part.BSplineSurface()
+    hoch = Vector(0, 0, 1)
+    deckel.buildFromPolesMultsKnots([[p + hoch for p in k.getPoles()] for k in (innen, aussen)], [2, 2],
+                                    innen.getMultiplicities(), [0, 2 * r], innen.getKnots(), False, False, 1, innen.Degree)
+    stirn = [eben([f.vIso(v).toShape(), deckel.vIso(v).toShape()]) for v in (innen.FirstParameter, innen.LastParameter)]
+    return fest([f.toShape(), deckel.toShape(), *stirn])
+
+
+def rinnenwerkzeug(raender: list, trennlinie, spitze_y: float, start: float, abstand: float, breite: float) -> list:
+    """Körper, die zusammen den Verlauf der Harzrinne ausfüllen, zum Abziehen von der Unterschale.
 
     raender: vorn und hinten je (Kurven entlang der Leiste von der Wurzel zur Spitze, ihre Linie x(y), Seite -1/+1).
     trennlinie: Kurve an der freien Spitze, sonst None; spitze_y: äußerstes y des Flügels dort.
     start: Strecke, um die die Rinne an der Wurzel gerade nach -y weiterläuft (Überstand).
     """
-    klotz = lambda f: f.translated(Vector(0, 0, -tiefe)).extrude(Vector(0, 0, tiefe + 1))
-    innen, aussen, ueber = abstand, abstand + breite, tiefe + 1
-    werkzeuge, ecken = [], []
+    ueber = breite / 2 + 1                                      # so weit über ein offenes Blockende hinaus
+    y1, y2 = spitze_y + abstand, spitze_y + abstand + breite    # Ränder der Rinne vor der Spitze
+    stueck = lambda innen, aussen: rinnenstueck(innen, aussen, breite / 2)
+    werkzeuge = []
     for kurven, leiste, seite in raender:
-        weiten = [Linie([(y, parallele(leiste, d, seite, y)) for y in leiste.y]) for d in (innen, aussen)]
+        weiten = [Linie([(y, parallele(leiste, d, seite, y)) for y in leiste.y]) for d in (abstand, abstand + breite)]
         versatz = lambda p, w: Vector(p.x + w(p.y) - leiste(p.y), p.y, p.z)
         for k in kurven:
             k = fein(k)
-            a, b = k.copy(), k.copy()
-            for i, p in enumerate(k.getPoles(), 1):
-                a.setPole(i, versatz(p, weiten[0]))
-                b.setPole(i, versatz(p, weiten[1]))
-            f = Part.BSplineSurface()
-            f.buildFromPolesMultsKnots([b.getPoles(), a.getPoles()], [2, 2], k.getMultiplicities(), [0, breite], k.getKnots(),
-                                       False, False, 1, k.Degree)
-            werkzeuge.append(klotz(f.toShape()))
-        # Gerade Stücke: an der Wurzel über das Blockende hinaus, an der Spitze bis um die Ecke oder über das Ende hinaus
-        for p, dy in ((kurven[0].value(kurven[0].FirstParameter), -start - ueber),
-                      (kurven[-1].value(kurven[-1].LastParameter), 0.0)):
-            if not dy:
-                dy = spitze_y + aussen - p.y if trennlinie else ueber
-                ecken.append((versatz(p, weiten[0]), p))
-            x1, x2 = (versatz(p, w).x for w in weiten)
-            q = [Vector(x1, p.y, p.z), Vector(x2, p.y, p.z), Vector(x2, p.y + dy, p.z), Vector(x1, p.y + dy, p.z)]
-            werkzeuge.append(klotz(eben(linie(*q, q[0]))))
+            paar = []
+            for w in weiten:
+                paar.append(k.copy())
+                for i, p in enumerate(k.getPoles(), 1):
+                    paar[-1].setPole(i, versatz(p, w))
+            werkzeuge.append(stueck(*paar))
+        # Gerade weiter: an der Wurzel über das Blockende hinaus, an der Spitze ebenso oder bis zur Ecke, dort auf Gehrung
+        p = kurven[0].value(kurven[0].FirstParameter)
+        a, b = (versatz(p, w) for w in weiten)
+        weg = Vector(0, -start - ueber, 0)
+        werkzeuge.append(stueck(gerade(a, a + weg), gerade(b, b + weg)))
+        p = kurven[-1].value(kurven[-1].LastParameter)
+        a, b = (versatz(p, w) for w in weiten)
+        if not trennlinie:
+            weg = Vector(0, ueber, 0)
+            werkzeuge.append(stueck(gerade(a, a + weg), gerade(b, b + weg)))
+            continue
+        a2, b2 = Vector(a.x, y1, p.z), Vector(b.x, y2, p.z)
+        werkzeuge.append(stueck(gerade(a, a2), gerade(b, b2)))
+        werkzeuge.append(stueck(gerade(a2, Vector(p.x, y1, p.z)), gerade(b2, Vector(p.x, y2, p.z))))
     if trennlinie:
-        y1, y2 = spitze_y + innen, spitze_y + aussen
-        quer = Vector(0, breite, 0)
-        for a, p in ecken:
-            werkzeuge.append(klotz(Part.makeLine(Vector(a.x, y1, p.z), Vector(p.x, y1, p.z)).extrude(quer)))
-        k = trennlinie.copy()
-        for i, p in enumerate(trennlinie.getPoles(), 1):
-            k.setPole(i, Vector(p.x, y1, p.z))
-        werkzeuge.append(klotz(k.toShape().extrude(quer)))
+        paar = []
+        for y in (y1, y2):
+            paar.append(trennlinie.copy())
+            for i, p in enumerate(trennlinie.getPoles(), 1):
+                paar[-1].setPole(i, Vector(p.x, y, p.z))
+        werkzeuge.append(stueck(*paar))
     return werkzeuge
 
 
@@ -309,7 +339,7 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
     abdruck_oben = max(p.z for q in netz for p in q[:SEITENPUNKTE + 1])
     noetig = max(hoechster - abdruck_unten, abdruck_oben - tiefster)
     if rinne:
-        noetig = max(noetig, hoechster - tiefster + rinne[2])
+        noetig = max(noetig, hoechster - tiefster + rinne[1] / 2)
     if not dicke:
         dicke = 5 * math.ceil((noetig + MINDESTBODEN) / 5)
     boden = dicke - noetig

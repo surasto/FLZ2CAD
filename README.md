@@ -155,8 +155,9 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 | `--bohrabstand MM` | größter Abstand der Passbohrungen längs (Standard: 200) |
 | `--wurzelueberstand MM` | Form gerade über die Flügelmitte hinaus verlängern, Platz für den Einsatz (Standard: 0) |
 | `--einsatz` | Einsatz als eigenen Körper mit erzeugen; er füllt den Überstand genau aus |
-| `--harzrinne` | Rinne für überschüssiges Harz rund um den Abdruck in die Unterschale schneiden |
-| `--rinnenabstand`, `--rinnenbreite`, `--rinnentiefe MM` | Maße der Harzrinne (Standard: 5, 3 und 2) |
+| `--harzrinne` | halbrunde Rinne für überschüssiges Harz rund um den Abdruck in die Unterschale schneiden |
+| `--rinnenabstand MM` | Abstand der Harzrinne vom Abdruck (Standard: 5) |
+| `--rinnenbreite MM` | Breite der Harzrinne; sie ist immer halb so tief (Standard: 4) |
 | `--ueberschreiben`, `--projekt NAME`, `--aktualisieren` | wie bei `rippen_freecad.py` |
 
 - Je Flügel und Winglet entstehen eine Unter- und eine Oberschale als getrennte Körper, in geschlossener Lage.

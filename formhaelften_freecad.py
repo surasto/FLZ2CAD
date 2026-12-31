@@ -54,11 +54,11 @@ def main() -> int:
     parser.add_argument("--einsatz", action="store_true",
                         help="Einsatz für den Überstand als eigenen Körper mit erzeugen, er füllt ihn genau aus")
     parser.add_argument("--harzrinne", action="store_true",
-                        help="Rinne für überschüssiges Harz rund um den Abdruck in die Unterschale schneiden")
+                        help="halbrunde Rinne für überschüssiges Harz rund um den Abdruck in die Unterschale schneiden")
     parser.add_argument("--rinnenabstand", type=positive_zahl, metavar="MM",
                         help="Abstand der Harzrinne vom Abdruck (Standard: 5)")
-    parser.add_argument("--rinnenbreite", type=positive_zahl, metavar="MM", help="Breite der Harzrinne (Standard: 3)")
-    parser.add_argument("--rinnentiefe", type=positive_zahl, metavar="MM", help="Tiefe der Harzrinne (Standard: 2)")
+    parser.add_argument("--rinnenbreite", type=positive_zahl, metavar="MM",
+                        help="Breite der halbrunden Harzrinne; sie ist halb so tief (Standard: 4)")
     parser.add_argument("--projekt", metavar="NAME", help="Name des Projektordners (Standard: Name der .flz)")
     parser.add_argument("--aktualisieren", action="store_true",
                         help="geänderte .flz ins vorhandene Projekt übernehmen")
@@ -73,9 +73,9 @@ def main() -> int:
         if arg.einsatz and not arg.wurzelueberstand:
             raise ProjektFehler("--einsatz braucht einen Überstand, den er ausfüllt (--wurzelueberstand).")
         rinne = None
-        masse = [arg.rinnenabstand, arg.rinnenbreite, arg.rinnentiefe]
+        masse = [arg.rinnenabstand, arg.rinnenbreite]
         if arg.harzrinne:
-            rinne = [wert or standard for wert, standard in zip(masse, (5.0, 3.0, 2.0))]
+            rinne = [wert or standard for wert, standard in zip(masse, (5.0, 4.0))]
             # Außen muss Material bleiben: bis zur Passbohrung in Randmitte, ohne Bohrung bis zur Blockkante
             platz = (arg.rand - arg.passbohrung) / 2 if arg.passbohrung else arg.rand
             if rinne[0] + rinne[1] + STEG > platz:
