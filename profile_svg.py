@@ -21,10 +21,18 @@ from pathlib import Path
 from flz2cad.flz import Profilstelle, lies_profilstellen
 from flz2cad.grundriss import abwicklung_svg, grundriss_svg, winglet_svg
 from flz2cad.projekt import ProjektFehler, dateiname, oeffne_projekt
+from flz2cad.raum import mit_hinterkante
 from flz2cad.svg import linienzug, mm, svg_dokument
 
 RAND = 5.0              # freier Rand um das Profil in mm
 LISTE = "profile.csv"   # Übersicht aller Profile; dient auch dazu, eigene alte Dateien wiederzuerkennen
+
+
+def positive_zahl(text: str) -> float:
+    wert = float(text.replace(",", "."))
+    if not 0 < wert < 1000:
+        raise argparse.ArgumentTypeError("muss größer als 0 sein")
+    return wert
 
 
 def svg_name(st: Profilstelle) -> str:
@@ -32,12 +40,12 @@ def svg_name(st: Profilstelle) -> str:
     return f"{st.kennung}_{dateiname(profil)}_T{mm(st.tiefe)}_X{mm(st.x)}_Y{mm(st.y)}.svg"
 
 
-def umriss_mm(st: Profilstelle, verwindung: bool) -> list[tuple[float, float]]:
+def umriss_mm(st: Profilstelle, verwindung: bool, hinterkante: float) -> list[tuple[float, float]]:
     """Profilpunkte in mm mit der Nase bei (0, 0) und y nach unten, wie es SVG verlangt."""
     winkel = math.radians(st.verwindung) if verwindung else 0.0
     c, s, t = math.cos(winkel), math.sin(winkel), st.tiefe * 1000
     punkte = []
-    for x, y in st.punkte:
+    for x, y in mit_hinterkante(st, hinterkante):
         # Positive Verwindung = Nase hoch: Um die Nase gedreht, wandert die Hinterkante nach unten.
         p = (round(t * (x * c + y * s), 4) + 0.0, round(t * (x * s - y * c), 4) + 0.0)
         if not punkte or p != punkte[-1]:
@@ -47,12 +55,13 @@ def umriss_mm(st: Profilstelle, verwindung: bool) -> list[tuple[float, float]]:
     return punkte
 
 
-def svg_text(st: Profilstelle, verwindung: bool) -> str:
-    punkte = umriss_mm(st, verwindung)
+def svg_text(st: Profilstelle, verwindung: bool, hinterkante: float) -> str:
+    punkte = umriss_mm(st, verwindung, hinterkante)
     lage = "eingerechnet" if verwindung else "nicht eingerechnet, Profilsehne waagerecht"
     beschreibung = (f"Fläche {st.flaeche} ({st.flaeche_name}), Stelle {st.kennung}; Tiefe {mm(st.tiefe)} mm; "
                     f"Nase bei x {mm(st.x)}, y {mm(st.y)}, z {mm(st.z)} mm; "
-                    f"Verwindung {st.verwindung:g}° ({lage}); V-Form {st.v_form:g}°")
+                    f"Verwindung {st.verwindung:g}° ({lage}); V-Form {st.v_form:g}°"
+                    + (f"; Hinterkante mindestens {hinterkante:g} mm" if hinterkante else ""))
     pfad = f'  <path id="{st.kennung}" d="{linienzug(punkte, True)}" fill="none" stroke="#000000" stroke-width="0.1"/>'
     return svg_dokument(punkte, RAND, st.profil, beschreibung, pfad)
 
@@ -85,6 +94,8 @@ def main() -> int:
                         help="geänderte .flz ins vorhandene Projekt übernehmen")
     parser.add_argument("--verwindung", action="store_true",
                         help="Profile um ihren Verwindungswinkel gedreht ausgeben (Drehpunkt Nase)")
+    parser.add_argument("--hinterkante", type=positive_zahl, default=0.0, metavar="MM",
+                        help="Mindestdicke der Hinterkante (Standard: Profil unverändert)")
     arg = parser.parse_args()
 
     try:
@@ -107,7 +118,7 @@ def main() -> int:
             ausgelassen.append(st.kennung)
             continue
         name = svg_name(st)
-        (ordner / name).write_text(svg_text(st, arg.verwindung), encoding="utf-8")
+        (ordner / name).write_text(svg_text(st, arg.verwindung, arg.hinterkante), encoding="utf-8")
         zeilen.append([name, st.kennung, st.profil, mm(st.tiefe), mm(st.x), mm(st.y), mm(st.z),
                        f"{st.verwindung:g}", f"{st.v_form:g}"])
     with (ordner / LISTE).open("w", encoding="utf-8", newline="") as f:

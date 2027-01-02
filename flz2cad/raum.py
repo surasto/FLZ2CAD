@@ -16,15 +16,24 @@ Punkt = tuple[float, float, float]
 def mit_hinterkante(st: Profilstelle, mindestdicke: float) -> list[tuple[float, float]]:
     """Profilpunkte (Tiefe 1) mit einer Hinterkante von mindestens mindestdicke mm.
 
-    Aufgedickt wird keilförmig von der Nase (0) zur Hinterkante (voll), je zur Hälfte oben und unten.
+    Ist das Profil hinten dünner, wird die Oberseite um den vordersten Punkt nach oben gedreht, bis sie hinten die halbe
+    Dicke über der Sehne endet, und die Unterseite entsprechend nach unten. Sonst bleibt es unverändert.
     """
     punkte = st.punkte
-    fehlt = mindestdicke / (st.tiefe * 1000) - (punkte[0][1] - punkte[-1][1])
-    if mindestdicke <= 0 or fehlt <= 0:
+    halb = mindestdicke / 2 / (st.tiefe * 1000)
+    if mindestdicke <= 0 or punkte[0][1] - punkte[-1][1] >= 2 * halb:
         return list(punkte)
     nase = min(range(len(punkte)), key=lambda i: punkte[i][0])
-    return [(x, y + (fehlt / 2 * x if i < nase else -fehlt / 2 * x if i > nase else 0.0))
-            for i, (x, y) in enumerate(punkte)]
+    x0, y0 = punkte[nase]
+
+    def gedreht(seite, ende, ziel):
+        """Dreht die Punkte einer Seite um die Nase, bis der Endpunkt auf der Höhe ziel liegt."""
+        x, y = ende[0] - x0, ende[1] - y0
+        winkel = math.asin(max(-1.0, min(1.0, (ziel - y0) / math.hypot(x, y)))) - math.atan2(y, x)
+        c, s = math.cos(winkel), math.sin(winkel)
+        return [(x0 + (px - x0) * c - (py - y0) * s, y0 + (px - x0) * s + (py - y0) * c) for px, py in seite]
+
+    return [*gedreht(punkte[:nase], punkte[0], halb), punkte[nase], *gedreht(punkte[nase + 1:], punkte[-1], -halb)]
 
 
 def _drehe_um_y(p: Punkt, winkel: float, um: Punkt) -> Punkt:

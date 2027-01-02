@@ -41,6 +41,7 @@ projekte/Stella1/formhaelften_trapez.FCStd, formhaelften_spline.FCStd
 | `--projekt NAME` | anderer Name für den Projektordner |
 | `--aktualisieren` | geänderte `.flz` ins vorhandene Projekt übernehmen |
 | `--verwindung` | Profile um ihren Verwindungswinkel gedreht (Drehpunkt Nase) |
+| `--hinterkante MM` | Mindestdicke der Hinterkante, siehe unten (Standard: unverändert) |
 
 Tragflächen gelten als symmetrisch: Ausgegeben werden das Wurzelprofil und die Profile einer (der rechten) Hälfte.
 
@@ -53,6 +54,15 @@ Dateiname: `F0_04_Naca0010_T180.0_X419.8_Y1000.0.svg`
 Die SVGs sind maßstäblich (1:1 in mm), die Nase liegt bei (0, 0), der Umriss ist ein geschlossener Linienzug durch
 die Punkte aus der `.flz`. Dazu entsteht `profile.csv` mit allen Stellen samt z-Lage, Verwindung und V-Form.
 Ein neuer Lauf ersetzt die SVGs des vorigen.
+
+### Dicke der Hinterkante
+
+Viele Profile laufen hinten auf null aus, das lässt sich nicht bauen. `--hinterkante 1` gibt ihnen 1 mm: Die Oberseite wird um
+den vordersten Punkt der Nase nach oben gedreht, bis sie hinten 0,5 mm über der Profilsehne endet, die Unterseite ebenso nach
+unten. Das Profil ändert sich dadurch nur minimal. Stellen, die hinten schon dicker sind, bleiben unverändert.
+
+Die Option gibt es in allen vier Skripten mit derselben Wirkung. Ohne Angabe gelten beim Urmodell, beim Kern und bei den Formen
+0,5 mm, bei SVGs und Rippen bleibt das Profil unverändert. Für ein Projekt also überall denselben Wert angeben.
 
 `grundriss.svg` zeigt die Draufsicht derselben Flügelhälfte, ebenfalls 1:1 in mm: Nasenleiste oben, Wurzel links,
 Umriss, eine Linie je Profilstelle und die Kennungen aus `profile.csv`. Ruder sind grau hinterlegt, mit
@@ -77,7 +87,7 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 | Option | Wirkung |
 |---|---|
 | `--dicke MM` | Rippendicke (Standard: 2) |
-| `--hinterkante MM` | Mindestdicke der Hinterkante, keilförmig ab der Nase aufgedickt (Standard: unverändert) |
+| `--hinterkante MM` | Mindestdicke der Hinterkante, siehe [Dicke der Hinterkante](#dicke-der-hinterkante) (Standard: unverändert) |
 | `--ueberschreiben` | vorhandene `rippen.FCStd` ersetzen; FreeCAD hebt die alte Fassung als `.FCBak` auf |
 | `--projekt NAME`, `--aktualisieren` | wie bei `profile_svg.py` |
 
@@ -102,7 +112,7 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 |---|---|
 | `--verlauf trapez` | gerade Segmente wie in FLZ_Vortex, mit Kanten an den Profilstellen (Standard) |
 | `--verlauf spline` | glatter Verlauf durch alle Profilstellen |
-| `--hinterkante MM` | Mindestdicke der Hinterkante, keilförmig ab der Nase aufgedickt (Standard: 0,5) |
+| `--hinterkante MM` | Mindestdicke der Hinterkante, siehe [Dicke der Hinterkante](#dicke-der-hinterkante) (Standard: 0,5) |
 | `--kern` | statt des Urmodells einen Kern (Solid Core) mit Untermaß bauen, zusammen mit `--laminat` |
 | `--laminat MM` | Laminatdicke je Seite; um dieses Maß wird der Kern rundum kleiner |
 | `--kern-mindestdicke MM` | der Kern endet hinten, wo er dünner würde (Standard: 0,1, läuft also fast auf null aus) |
