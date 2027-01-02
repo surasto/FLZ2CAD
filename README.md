@@ -172,8 +172,8 @@ Nicht berücksichtigt: Einstellwinkel der ganzen Fläche und Klappenausschläge.
 | `--ueberschreiben`, `--projekt NAME`, `--aktualisieren` | wie bei `rippen_freecad.py` |
 
 - Je Flügel und Winglet entstehen eine Unter- und eine Oberschale als getrennte Körper, in geschlossener Lage.
-- Getrennt wird an der Nasenkante und an der unteren Ecke der Hinterkante. Von dort läuft die Trennfläche waagerecht zum
-  Rand; bei Verwindung ist sie deshalb nicht eben.
+- Getrennt wird an der Nasenkante und in der Mitte der Hinterkante; bei 1 mm Dicke liegen also 0,5 mm in jeder Schale. Von
+  dort läuft die Trennfläche waagerecht zum Rand; bei Verwindung ist sie deshalb nicht eben.
 - Vorder- und Hinterkante des Blocks folgen Nasen- und Endleiste etwa im Abstand `--rand`, auch bei Pfeilung und
   Knicken. Das Skript nennt die kleinste rechteckige Platte je Hälfte und um wie viel Grad die Form darin gedreht liegt.
   In FreeCAD bleibt die Form in der Lage des Flügels; gedreht wird sie erst beim Aufspannen.

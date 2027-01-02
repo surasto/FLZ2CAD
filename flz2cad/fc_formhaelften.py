@@ -6,8 +6,8 @@ sondern werden aus den Flächen des Urmodells zusammengesetzt; der Abdruck ist a
 V-Form: Knickt der Flügel, wird er an der Knickstelle in ebene Felder getrennt. Jedes Feld liegt flach in seiner eigenen
 Form; die V-Form steckt nur als Schräge in den Stirnflächen. Am Knick bekommen beide Seiten die halbe Änderung.
 
-Trennung: vorn an der Nasenkante, hinten an der unteren Ecke der Hinterkante. Von dort läuft die Trennfläche waagerecht
-zum Blockrand und folgt dabei der Verwindung. Entformt wird in z-Richtung; Winglets werden dafür flach gelegt.
+Trennung: vorn an der Nasenkante, hinten in der Mitte der Hinterkante; jede Schale bekommt also deren halbe Dicke. Von dort
+läuft die Trennfläche waagerecht zum Blockrand und folgt dabei der Verwindung. Entformt wird in z-Richtung; Winglets werden dafür flach gelegt.
 
 Enden: Die freie Spitze ist geschlossen, davor liegt der Rand. An der Wurzel und am Übergang Flügel/Winglet endet der
 Block genau am Schnitt, die Form ist dort offen.
@@ -274,6 +274,19 @@ def teile_schale(form, schnitte: list, stifte: list) -> list:
     return abschnitte
 
 
+def endmitte(punkte: list):
+    """Mitte der Hinterkante eines Profilschnitts; dort liegt die Trennung."""
+    return (punkte[0] + punkte[-1]) * 0.5
+
+
+def endmittenkurve(f, us: list):
+    """Kurve entlang der Mitte der Hinterkante. Beide Ränder haben dieselben Knoten, es genügt also, die Pole zu mitteln."""
+    k, unten = f.uIso(us[0]), f.uIso(us[-1])
+    for i, (p, q) in enumerate(zip(k.getPoles(), unten.getPoles()), 1):
+        k.setPole(i, (p + q) * 0.5)
+    return k
+
+
 def groesster_hinterschnitt(flaechen: list, us: list) -> tuple[float, float]:
     """So weit (mm) ragt der Flügel von oben gesehen über die Trennkante an Nase oder Hinterkante hinaus, und bei
     welchem y. Gemessen quer zur Kante; bei steiler V-Form und schräger Nase ist das mehr als im Profilschnitt."""
@@ -284,8 +297,9 @@ def groesster_hinterschnitt(flaechen: list, us: list) -> tuple[float, float]:
         for i in range(n):
             v = v0 + (v1 - v0) * (i + 0.5) / n
             punkte = [f.value(u, v) for u in us]
-            for j, vorn in ((SEITENPUNKTE, True), (-1, False)):
-                kante, t = punkte[j], f.getDN(us[j], v, 0, 1)
+            ableitung = endmitte([f.getDN(us[0], v, 0, 1), f.getDN(us[-1], v, 0, 1)])
+            for kante, t, vorn in ((punkte[SEITENPUNKTE], f.getDN(us[SEITENPUNKTE], v, 0, 1), True),
+                                   (endmitte(punkte), ableitung, False)):
                 laenge = math.hypot(t.x, t.y)
                 quer = (-t.y / laenge, t.x / laenge) if vorn else (t.y / laenge, -t.x / laenge)    # vom Flügel weg
                 weit = max((p.x - kante.x) * quer[0] + (p.y - kante.y) * quer[1] for p in punkte)
@@ -306,7 +320,8 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
         netz += [[f.value(u, v0 + (v1 - v0) * i / n) for u in us] for i in range(n + 1)]
     # Blockkanten von oben gesehen: parallel zu Nasen- und Endleiste
     nasenlinie = Linie([(p[SEITENPUNKTE].y, p[SEITENPUNKTE].x) for p in netz], rand)
-    endkante = Linie([(p[-1].y, p[-1].x) for p in netz])
+    endmitten = [endmitte(p) for p in netz]
+    endkante = Linie([(p.y, p.x) for p in endmitten])
     endlinie = Linie([(p[-1].y, max(p[0].x, p[-1].x)) for p in netz], rand)
     kante_vorn = Linie([(y, parallele(nasenlinie, rand, -1, y)) for y in nasenlinie.y], rand)
     kante_hinten = Linie([(y, parallele(endlinie, rand, 1, y)) for y in endlinie.y], rand)
@@ -315,49 +330,49 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
     oben, unten, trennung, vorn, hinten = [], [], [], [], []
     for f in flaechen:
         _, _, v0, v1 = f.bounds()
-        oben += [f.toShape(us[0], nase, v0, v1),
-                 Part.makeRuledSurface(f.uIso(us[0]).toShape(), f.uIso(ende).toShape())]     # Hinterkante
-        unten.append(f.toShape(nase, ende, v0, v1))
-        for u, x, leiste, sammler in ((nase, kante_vorn, nasenlinie, vorn), (ende, kante_hinten, endkante, hinten)):
-            seite, kante = streifen(fein(f.uIso(u)), lambda p: Vector(p.x + x(p.y) - leiste(p.y), p.y, p.z))
+        mitte = endmittenkurve(f, us)
+        # Jede Schale bekommt ihre Seite des Profils und die halbe Hinterkante
+        oben += [f.toShape(us[0], nase, v0, v1), Part.makeRuledSurface(f.uIso(us[0]).toShape(), mitte.toShape())]
+        unten += [f.toShape(nase, ende, v0, v1), Part.makeRuledSurface(mitte.toShape(), f.uIso(ende).toShape())]
+        for leitkurve, x, leiste, sammler in ((f.uIso(nase), kante_vorn, nasenlinie, vorn),
+                                              (mitte, kante_hinten, endkante, hinten)):
+            seite, kante = streifen(fein(leitkurve), lambda p: Vector(p.x + x(p.y) - leiste(p.y), p.y, p.z))
             trennung.append(seite)
             sammler.append(kante)
-    trennpunkte = [p[SEITENPUNKTE] for p in netz] + [p[-1] for p in netz]
+    trennpunkte = [p[SEITENPUNKTE] for p in netz] + endmitten
 
     # Enden: je Ende die Eckpunkte am Blockrand, die Richtung der Blockkanten nach oben und die Kanten der Stirnwand
     enden, trennlinie, spitze_y = [], None, 0.0
     for f, v, frei in ((flaechen[0], flaechen[0].bounds()[2], False), (flaechen[-1], flaechen[-1].bounds()[3], freie_spitze)):
         k = f.vIso(v)
-        n, h = k.value(nase), k.value(ende)
+        n, h = k.value(nase), endmitte([k.value(us[0]), k.value(ende)])
         profil_oben, profil_unten = k.toShape(us[0], nase), k.toShape(nase, ende)
-        schluss = Part.makeLine(k.value(us[0]), h)
+        schluss_oben, schluss_unten = Part.makeLine(k.value(us[0]), h), Part.makeLine(h, k.value(ende))
         a, b = Vector(kante_vorn(n.y), n.y, n.z), Vector(kante_hinten(h.y), h.y, h.z)
         if v == flaechen[0].bounds()[2] and ueberstand:
             # Wurzelprofil, Hinterkante und Trennfläche gerade nach -y verlängern
             weg = Vector(0, -ueberstand, 0)
-            oben += [profil_oben.extrude(weg), schluss.extrude(weg)]
-            unten.append(profil_unten.extrude(weg))
+            oben += [profil_oben.extrude(weg), schluss_oben.extrude(weg)]
+            unten += [profil_unten.extrude(weg), schluss_unten.extrude(weg)]
             trennung += [Part.makeLine(a, n).extrude(weg), Part.makeLine(h, b).extrude(weg)]
             vorn += linie(a, a + weg)
             hinten += linie(b, b + weg)
-            profil_oben, profil_unten, schluss = (q.translated(weg) for q in (profil_oben, profil_unten, schluss))
+            profil_oben, profil_unten, schluss_oben, schluss_unten = (
+                q.translated(weg) for q in (profil_oben, profil_unten, schluss_oben, schluss_unten))
             a, b, n, h = a + weg, b + weg, n + weg, h + weg
         if not frei:
             quer = (k.value(us[0]) - k.value(nase)).cross(k.value(us[SEITENPUNKTE // 2]) - k.value(nase)).cross(Vector(1, 0, 0)).normalize()
-            enden.append((a, b, quer * (1 / quer.z), linie(a, n) + [profil_oben, schluss] + linie(h, b),
-                          linie(a, n) + [profil_unten] + linie(h, b)))
+            enden.append((a, b, quer * (1 / quer.z), linie(a, n) + [profil_oben, schluss_oben] + linie(h, b),
+                          linie(a, n) + [profil_unten, schluss_unten] + linie(h, b)))
             continue
-        # Geschlossene Spitze: Die Trennlinie läuft innerhalb des Profils von der Nase zur unteren Ecke der Hinterkante
-        mitte = []
-        for i in range(SEITENPUNKTE + 1):
-            po, pu = k.value(us[SEITENPUNKTE - i]), k.value(us[SEITENPUNKTE + i])
-            mitte.append(pu + (po - pu) * (0.5 * (1 - (i / SEITENPUNKTE) ** 8)))
+        # Geschlossene Spitze: Die Trennlinie läuft mitten durch das Profil von der Nase zur Hinterkante
+        mitte = [(k.value(us[SEITENPUNKTE - i]) + k.value(us[SEITENPUNKTE + i])) * 0.5 for i in range(SEITENPUNKTE + 1)]
         trennlinie = Part.BSplineCurve()
         # In Millimetern parametriert, sonst misslingen FreeCAD Schnitte mit dem Streifen davor (siehe streifen)
         je_mm = (h - n).Length / (ende - nase)
         trennlinie.interpolate(Points=mitte, Parameters=[(u - nase) * je_mm for u in us[SEITENPUNKTE:]])
-        oben.append(eben([profil_oben, schluss, trennlinie.toShape()]))
-        unten.append(eben([profil_unten, trennlinie.toShape()]))
+        oben.append(eben([profil_oben, schluss_oben, trennlinie.toShape()]))
+        unten.append(eben([profil_unten, schluss_unten, trennlinie.toShape()]))
         spitze_y = max(p.y for p in netz[-1])
         y = spitze_y + rand
         seite, kante = streifen(trennlinie, lambda p: Vector(p.x, y, p.z))
@@ -401,7 +416,8 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
         formen[name] = fest(abdruck + trennung + waende)
 
     if rinne:
-        leisten = [([f.uIso(u) for f in flaechen], l, s) for u, l, s in ((nase, nasenlinie, -1), (ende, endkante, 1))]
+        leisten = [(leitkurven, l, s) for leitkurven, l, s in
+                   (([f.uIso(nase) for f in flaechen], nasenlinie, -1), ([endmittenkurve(f, us) for f in flaechen], endkante, 1))]
         formen["Unterschale"] = abziehen(formen["Unterschale"],
                                          rinnenwerkzeug(leisten, trennlinie, spitze_y, ueberstand, *rinne))
 
@@ -431,7 +447,7 @@ def formhaelften(teile: list, us: list, freie_spitze: bool, rand: float, dicke: 
             zylinder = []
             for block, leiste, hoehe, nach_innen in (
                     (block_vorn, nasenlinie, Linie([(p[SEITENPUNKTE].y, p[SEITENPUNKTE].z) for p in netz]), 1),
-                    (block_hinten, endkante, Linie([(p[-1].y, p[-1].z) for p in netz]), -1)):
+                    (block_hinten, endkante, Linie([(p.y, p.z) for p in endmitten]), -1)):
                 x = parallele(block, rand / 2, nach_innen, y)
                 ende_y = (y - STIFTTIEFE, y, y + STIFTTIEFE)
                 # Platz bis zur Blockkante, zum Abdruck und zwischen Trennfläche (samt Rinne) und Außenseite
